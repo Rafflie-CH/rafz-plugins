@@ -10,13 +10,13 @@
       "name": "Rafz Limit Checker",
       "description": "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI.",
       "author": "@rafzbotz",
-      "version": "1.0.15",
+      "version": "1.0.16",
       "category": [
         "tools"
       ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@529e0e2/plugins/rafz_limit_checker.plugin",
-      "sha256": "1ef5bd36b7ccc522188da2070a8929dd778375abb77e4eb626c76edcff767c22",
-      "size": 28117
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@b2b8bc5/plugins/rafz_limit_checker.plugin",
+      "sha256": "76377a4e2c2488f14b52b74221beb13bf35407d1c090a16d6568f59b8a71d10f",
+      "size": 28152
     }
   ]
 }
