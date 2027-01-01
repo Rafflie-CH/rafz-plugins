@@ -10,13 +10,13 @@
       "name": "Rafz Limit Checker",
       "description": "Deteksi semua jenis limit Telegram (spam/abuse/freeze/flood/privacy/session/quota) + log lengkap + prompt AI.",
       "author": "@rafzbotz",
-      "version": "1.0.24",
+      "version": "1.0.25",
       "category": [
         "tools"
       ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@a215bb7df3afb49372e8029f6c8b5b6e0ecb2f0d/plugins/rafz_limit_checker.plugin",
-      "sha256": "ab066c7e592be14511bd3bab5740c5cd477e26b80b4f5eb90191efa48f72679c",
-      "size": 57104
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@70e6c7d287788a58427a918f2e37c051f8bd0807/plugins/rafz_limit_checker.plugin",
+      "sha256": "9a28cd985de78220298f0cd120b043bde3ab6c8178ae535c68089e0b031e74b1",
+      "size": 59286
     }
   ]
 }
