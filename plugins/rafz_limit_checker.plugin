@@ -8,8 +8,6 @@ __description__ = "Auto-detect jenis limit Telegram, tombol detail di chat SpamB
 __author__ = "@rafzbotz"
 __version__ = "1.0.0"
 __category__ = ["tools"]
-__app_version__ = ">=12.5.1"
-__sdk_version__ = ">=1.4.5.6"
 
 OUT_DIR = "/sdcard/Download/rafzlc"
 DETAIL_FILE = os.path.join(OUT_DIR, "detail.txt")
