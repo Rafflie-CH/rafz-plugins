@@ -6,7 +6,7 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -411,7 +411,10 @@ class RafzChatExporter(BasePlugin):
             self._toast("Tidak ada export yang sedang berjalan.")
             return
         activity = st.get("activity") or self._activity()
-        self._ensure_progress_ui(activity)
+        v = self._ensure_progress_ui(activity)
+        if v is None:
+            self._toast("Progress UI gagal tampil. Cek log plugin.")
+            return
         # compute current percent
         total = st.get("total_count")
         fetched = len(st.get("messages") or [])
@@ -732,7 +735,11 @@ class RafzChatExporter(BasePlugin):
         if not st["title"]:
             st["title"] = str(dialog_id)
         self._toast("Export dimulai: %s" % st["title"])
-        self._ensure_progress_ui(activity)
+        v = self._ensure_progress_ui(activity)
+        if v is None:
+            self._toast("Progress UI gagal tampil. Cek log plugin.")
+        else:
+            self._toast("Progress UI aktif.")
         self._update_progress_ui(0, "Memulai export: %s" % st["title"], visible=True)
         self._fetch_next_batch()
 
