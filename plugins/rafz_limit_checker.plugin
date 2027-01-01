@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org."
 __author__ = "@rafzbotz"
-__version__ = "1.0.22"
+__version__ = "1.0.23"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -28,19 +28,103 @@ PROMPT_FILE = os.path.join(OUT_DIR, "prompt_ai.txt")
 SPAMBOT_IDS = {178220800}
 
 LIMIT_RULES = [
+    # --- spam / antispam / bans (appeal to @SpamBot / abuse@telegram.org) ---
+    ("USER_DEACTIVATED_BAN", "AKUN DIHAPUS + DIBAN antispam: kelas terberat, butuh appeal ke support."),
     ("PEER_FLOOD", "LIMIT SPAM / MUTUAL CONTACT (limper): cuma bisa chat orang yang save nomor & balas incoming."),
-    ("FLOOD_WAIT_", "FLOOD WAIT: rate limit sementara (nunggu X detik), bukan spam ban."),
-    ("USER_PRIVACY_RESTRICTED", "PRIVASI TARGET: setting privasi user tujuan, bukan limit akun lu."),
-    ("CHAT_WRITE_FORBIDDEN", "BAN NULIS di grup/channel spesifik, bukan limit global."),
-    ("USER_BANNED_IN_CHANNEL", "BAN di channel spesifik."),
-    ("CHANNEL_BANNED", "BAN di channel spesifik."),
-    ("SESSION_REVOKED", "SESI DICABUT server: login ulang, beda dari spam limit."),
-    ("AUTH_KEY_UNREGISTERED", "SESI MATI: login ulang."),
-    ("ACCOUNT_DISABLED", "AKUN DISABLED: kelas terberat, butuh appeal akun bukan appeal limit."),
+    ("USER_RESTRICTED", "SPAMREPORTED: tidak bisa buat channel/chat. Appeal ke @SpamBot."),
     ("PHONE_NUMBER_BANNED", "NOMOR DIBANNED: nomor masuk blacklist."),
+    ("USER_BANNED_IN_CHANNEL", "BAN di channel/grup spesifik."),
+    ("USER_KICKED", "DIKICK dari grup/channel."),
+    # --- frozen / deactivated accounts ---
+    ("FROZEN_METHOD_INVALID", "AKUN BEKU (FROZEN): method tidak bisa dipakai, butuh appeal unfreeze."),
+    ("FROZEN_PARTICIPANT_MISSING", "AKUN BEKU: tidak bisa akses peer, butuh appeal unfreeze."),
     ("FROZEN", "AKUN BEKU (FROZEN): akun dibekukan, butuh appeal unfreeze ke @SpamBot."),
-    ("DEACTIVATED", "AKUN DEACTIVATED: akun dinonaktifkan, butuh appeal ke support."),
     ("USER_DEACTIVATED", "AKUN DEACTIVATED: akun dinonaktifkan, butuh appeal ke support."),
+    ("INPUT_USER_DEACTIVATED", "TARGET USER DEACTIVATED: user tujuan nonaktif."),
+    ("USER_DELETED", "USER HAPUS AKUN: lawan bicara hapus akun."),
+    ("DEACTIVATED", "AKUN DEACTIVATED: akun dinonaktifkan, butuh appeal ke support."),
+    ("ACCOUNT_DISABLED", "AKUN DISABLED: kelas terberat, butuh appeal akun."),
+    # --- flood / rate limit (tunggu, bukan appeal) ---
+    ("FLOOD_PREMIUM_WAIT_", "FLOOD WAIT PREMIUM: rate limit, nunggu X detik atau Premium."),
+    ("FLOOD_WAIT_", "FLOOD WAIT: rate limit sementara (nunggu X detik), bukan spam ban."),
+    ("SLOWMODE_WAIT_", "SLOWMODE: nunggu X detik (slowmode grup)."),
+    ("SLOWMODE_MULTI_MSGS_DISABLED", "SLOWMODE: tidak bisa forward banyak pesan."),
+    ("STORY_SEND_FLOOD_", "STORY FLOOD: kuota story habis."),
+    ("TAKEOUT_INIT_DELAY_", "TAKEOUT DELAY: nunggu X detik."),
+    ("2FA_CONFIRM_WAIT_", "2FA WAIT: nunggu konfirmasi hapus akun."),
+    ("PREMIUM_SUB_ACTIVE_UNTIL_", "PREMIUM SUB: aktif sampai tanggal."),
+    ("PREVIOUS_CHAT_IMPORT_ACTIVE_WAIT_", "IMPORT HISTORY: cooldown."),
+    ("PHONE_NUMBER_FLOOD", "PHONE FLOOD: terlalu sering minta kode."),
+    ("PHONE_PASSWORD_FLOOD", "PASSWORD FLOOD: terlalu sering login."),
+    ("AICOMPOSE_FLOOD_PREMIUM", "AI COMPOSE: limit harian."),
+    ("API_ID_PUBLISHED_FLOOD", "API ID: dipublish publik, tidak bisa dipakai."),
+    # --- session / auth (login ulang) ---
+    ("SESSION_REVOKED", "SESI DICABUT server: login ulang."),
+    ("SESSION_EXPIRED", "SESI EXPIRED: login ulang."),
+    ("AUTH_KEY_DUPLICATED", "AUTH KEY DUPLIKAT: session invalid, login ulang."),
+    ("AUTH_KEY_UNREGISTERED", "SESI MATI: login ulang."),
+    ("AUTH_KEY_INVALID", "AUTH KEY INVALID: login ulang."),
+    ("AUTH_KEY_PERM_EMPTY", "AUTH KEY PERM EMPTY: login ulang."),
+    ("SESSION_PASSWORD_NEEDED", "BUTUH PASSWORD 2FA."),
+    ("MSG_WAIT_FAILED", "QUEUED MSG FAILED: query gagal (termasuk FLOOD_WAIT)."),
+    ("MSG_WAIT_TIMEOUT", "QUEUED MSG TIMEOUT."),
+    # --- privacy / access (bukan limit akun) ---
+    ("USER_PRIVACY_RESTRICTED", "PRIVASI TARGET: setting privasi user tujuan."),
+    ("YOUR_PRIVACY_RESTRICTED", "PRIVASI LU: setting privasi lu sendiri."),
+    ("PRIVACY_PREMIUM_REQUIRED", "PRIVACY: butuh Premium."),
+    ("BUTTON_USER_PRIVACY_RESTRICTED", "BUTTON PRIVACY: user tujuan."),
+    ("VOICE_MESSAGES_FORBIDDEN", "VOICE: user melarang voice."),
+    ("USERPIC_PRIVACY_REQUIRED", "USERPIC PRIVACY: wajib matiin privasi foto."),
+    ("SCHEDULE_STATUS_PRIVATE", "LAST SEEN PRIVATE."),
+    ("USER_IS_BLOCKED", "DIBLOCK user tujuan."),
+    ("YOU_BLOCKED_USER", "LU BLOCK user tujuan."),
+    ("USER_BLOCKED", "USER BLOCKED."),
+    ("CHANNEL_PRIVATE", "CHANNEL PRIVATE: tidak join / tidak akses."),
+    ("CHAT_FORBIDDEN", "CHAT FORBIDDEN: tidak bisa akses chat."),
+    ("CHAT_GUEST_SEND_FORBIDDEN", "HARUS JOIN grup dulu."),
+    ("CHAT_WRITE_FORBIDDEN", "BAN NULIS di grup/channel spesifik."),
+    ("CHAT_RESTRICTED", "CHAT RESTRICTED: lu dibatasi di chat ini."),
+    ("CHAT_ACTION_FORBIDDEN", "ACTION FORBIDDEN di chat."),
+    ("CHAT_SEND_PLAIN_FORBIDDEN", "KIRIM TEKS dilarang di chat."),
+    ("CHAT_SEND_MEDIA_FORBIDDEN", "KIRIM MEDIA dilarang di chat."),
+    ("CHAT_SEND_PHOTOS_FORBIDDEN", "KIRIM FOTO dilarang di chat."),
+    ("CHAT_SEND_AUDIOS_FORBIDDEN", "KIRIM AUDIO dilarang di chat."),
+    ("CHAT_SEND_DOCS_FORBIDDEN", "KIRIM DOC dilarang di chat."),
+    ("CHAT_SEND_GAME_FORBIDDEN", "KIRIM GAME dilarang di chat."),
+    ("CHAT_SEND_GIFS_FORBIDDEN", "KIRIM GIF dilarang di chat."),
+    ("CHAT_SEND_INLINE_FORBIDDEN", "KIRIM INLINE dilarang di chat."),
+    ("CHAT_SEND_POLL_FORBIDDEN", "KIRIM POLL dilarang di chat."),
+    ("CHAT_SEND_STICKERS_FORBIDDEN", "KIRIM STICKER dilarang di chat."),
+    ("CHAT_SEND_VIDEOS_FORBIDDEN", "KIRIM VIDEO dilarang di chat."),
+    ("CHAT_FORWARDS_RESTRICTED", "FORWARD RESTRICTED."),
+    ("EDIT_MESSAGE_TEMP_RESTRICTED", "EDIT RESTRICTED sementara."),
+    ("SELF_DELETE_RESTRICTED", "DELETE RESTRICTED."),
+    ("PIN_RESTRICTED", "PIN RESTRICTED."),
+    ("SENSITIVE_CHANGE_FORBIDDEN", "SENSITIVE CHANGE FORBIDDEN."),
+    ("FRESH_CHANGE_ADMINS_FORBIDDEN", "FRESH: admin change cooldown."),
+    ("FRESH_CHANGE_PHONE_FORBIDDEN", "FRESH: phone change cooldown."),
+    ("FRESH_RESET_AUTHORISATION_FORBIDDEN", "FRESH: reset auth cooldown."),
+    ("TOPIC_CLOSED", "TOPIC CLOSED."),
+    ("TOPIC_DELETED", "TOPIC DELETED."),
+    ("INVITE_HASH_EXPIRED", "INVITE EXPIRED."),
+    ("ACCESS_DENIED", "ACCESS DENIED: akun deactivated/bot."),
+    # --- quota / too much ---
+    ("TOO_MUCH", "QUOTA: terlalu banyak (users/channels/admins/etc)."),
+    ("TOO_MANY", "QUOTA: terlalu banyak."),
+    ("TOO_LARGE", "QUOTA: terlalu besar."),
+    ("TOO_BIG", "QUOTA: terlalu besar."),
+    ("LIMIT_EXCEEDED", "LIMIT EXCEEDED."),
+    ("LIMIT_INVALID", "LIMIT INVALID (param salah)."),
+    ("USAGE_LIMIT_INVALID", "USAGE LIMIT INVALID."),
+    ("BOT_CREATE_LIMIT_EXCEEDED", "BOT CREATE LIMIT."),
+    ("CHANNEL_TOO_BIG", "CHANNEL TOO BIG (deletion limit)."),
+    ("CHANNEL_TOO_LARGE", "CHANNEL TOO LARGE."),
+    ("CHAT_TOO_BIG", "CHAT TOO BIG."),
+    ("PREMIUM_ACCOUNT_REQUIRED", "PREMIUM REQUIRED."),
+    ("ALLOW_PAYMENT_REQUIRED", "PAYMENT REQUIRED (paid message)."),
+    ("STARGIFT_", "STARGIFT LIMIT."),
+    ("PREMIUM_SUB_ACTIVE", "PREMIUM SUB ACTIVE."),
+    # --- catch-all ---
     ("SPAM", "SPAM LIMIT: pembatasan kirim pesan karena spam."),
     ("LIMIT", "LIMIT AKUN: pembatasan aktivitas akun."),
 ]
@@ -88,7 +172,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.22 active")
+        self.logger.info("rafz_limit_checker 1.0.23 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -639,9 +723,9 @@ class RafzLimitChecker(BasePlugin):
             "Limit abuse email style:\n" + limit_abuse_style + "\n\n"
             "Unfreeze style:\n" + unfreeze_style + "\n\n"
             "TASK:\n"
-            "1) Identify the issue from evidence: spam/abuse limit vs frozen/deactivated vs other.\n"
-            "2) Generate the appeals as specified:\n\n"
-            "A) If spam/abuse limit:\n"
+            "1) Identify the issue type from evidence using the detected_issue label: spam/abuse vs frozen/deactivated vs flood-wait/rate-limit vs privacy/access vs session/auth vs quota vs other.\n"
+            "2) Generate ONLY the sections that apply:\n\n"
+            "A) If spam/abuse limit (PEER_FLOOD / USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED):\n"
             "   - EMAIL APPEAL to abuse@telegram.org:\n"
             "     * Subject (English)\n"
             "     * Body (English) casual natural human style, sincere, short sentences, max ~250 words.\n"
@@ -654,11 +738,19 @@ class RafzLimitChecker(BasePlugin):
             "     * Text #2 - English (casual human)\n"
             "     * Text #2 - Russian (formal)\n"
             "     Each text max 120 words, ready to paste, no placeholders except missing fields.\n\n"
-            "B) If frozen/deactivated:\n"
+            "B) If frozen/deactivated (FROZEN* / USER_DEACTIVATED / ACCOUNT_DISABLED):\n"
             "   - UNFREEZE APPEAL to @SpamBot:\n"
             "     * English version (use unfreeze style: hello, how discovered Telegram, average daily use)\n"
             "     * Russian version (formal)\n"
             "   (Frozen accounts are appealed via @SpamBot, not email.)\n\n"
+            "C) If flood-wait/rate-limit (FLOOD_WAIT_ / SLOWMODE / etc):\n"
+            "   - No appeal text. Output a short note: wait X seconds, retry; not a ban.\n\n"
+            "D) If session/auth (SESSION_* / AUTH_KEY_*):\n"
+            "   - No appeal. Output a short note: log out and log in again.\n\n"
+            "E) If privacy/access (USER_PRIVACY_* / CHAT_*_FORBIDDEN / blocked):\n"
+            "   - No appeal. Output a short note: target settings or chat restriction, not an account ban.\n\n"
+            "F) If quota/too-much (TOO_MUCH / TOO_MANY / LIMIT_EXCEEDED / etc):\n"
+            "   - No appeal. Output a short note: reduce usage / wait, then retry.\n\n"
             "OUTPUT FORMAT (strict, no extra commentary):\n"
             "=== ISSUE ===\n<one line>\n\n"
             "=== EMAIL (if applicable) ===\nSubject (EN): ...\nBody (EN): ...\nSubject (RU): ...\nBody (RU): ...\n\n"
