@@ -1,0 +1,587 @@
+import json, os, re, time, threading, urllib.parse
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+
+__id__ = "rafz_chat_exporter"
+__name__ = "Rafz Chat Exporter"
+__description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link."
+__author__ = "@rafzbotz"
+__version__ = "1.0.0"
+__category__ = ["tools"]
+__app_version__ = ">=12.5.1"
+__sdk_version__ = ">=1.4.7.2"
+
+import tempfile as _tempfile
+
+def _resolve_out_dir():
+    for candidate in ("/sdcard/Download/rafzexport", os.path.join(_tempfile.gettempdir(), "rafzexport")):
+        try:
+            os.makedirs(candidate, exist_ok=True)
+            return candidate
+        except Exception:
+            continue
+    return _tempfile.gettempdir()
+
+OUT_DIR = _resolve_out_dir()
+
+
+class RafzChatExporter(BasePlugin):
+
+    def on_plugin_load(self):
+        self.export_state = None
+        self.logger.info("rafz_chat_exporter 1.0.0 active")
+        try:
+            from base_plugin import MenuItemData, MenuItemType
+            self.add_menu_item(MenuItemData(
+                menu_type=MenuItemType.CHAT_ACTION_MENU,
+                text="Rafz Chat Exporter",
+                on_click=self._handle_menu_click,
+                icon="msg_download",
+                subtext="Export chat ke JSON + buzzheavier",
+            ))
+        except Exception as e:
+            self.logger.error("menu item: %s" % e)
+        for prefix in ("TL_messages_",):
+            self.add_hook(prefix, match_substring=True)
+        self.add_on_send_message_hook()
+
+    def pre_request_hook(self, request_name, account, request):
+        return HookResult()
+
+    def post_request_hook(self, request_name, account, response, error):
+        return HookResult()
+
+    def on_send_message_hook(self, account, params):
+        try:
+            raw = str(getattr(params, "message", "") or "").strip()
+            if not raw.lower().startswith(".rafzexport"):
+                return HookResult()
+            low = raw.lower()
+            mode = "pick" if "pick" in low else "current"
+            self._run(account, mode)
+            return HookResult(strategy=HookStrategy.CANCEL)
+        except Exception as e:
+            self.logger.error("send hook: %s" % e)
+        return HookResult()
+
+    # ---------- helpers ----------
+
+    def _ts(self):
+        return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _activity(self):
+        try:
+            from org.telegram.ui import LaunchActivity
+            inst = getattr(LaunchActivity, "instance", None)
+            if inst is not None and hasattr(inst, "getWindow"):
+                return inst
+        except Exception:
+            pass
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                act = getattr(frag, "getParentActivity", lambda: None)()
+                if act is not None and hasattr(act, "getWindow"):
+                    return act
+        except Exception:
+            pass
+        try:
+            from android.app import ActivityThread
+            thread = ActivityThread.currentActivityThread()
+            if thread is not None:
+                acts = getattr(thread, "getActivities", lambda: None)()
+                if acts is not None:
+                    values = acts.values() if hasattr(acts, "values") else acts
+                    for rec in values:
+                        act = getattr(rec, "activity", None)
+                        if act is not None and hasattr(act, "getWindow") and not getattr(act, "isFinishing", lambda: False)():
+                            return act
+        except Exception:
+            pass
+        return None
+
+    def _app_context(self):
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            ctx = getattr(ApplicationLoader, "applicationContext", None)
+            if ctx is not None:
+                return ctx
+        except Exception:
+            pass
+        try:
+            from android.app import ActivityThread
+            app = ActivityThread.currentApplication()
+            if app is not None:
+                return app.getApplicationContext()
+        except Exception:
+            return None
+        return None
+
+    def _toast(self, msg):
+        try:
+            from android_utils import run_on_ui_thread
+            from android.widget import Toast
+            ctx = self._activity()
+            if ctx is None:
+                ctx = self._app_context()
+            if ctx is not None:
+                def show():
+                    try:
+                        Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                    except Exception as e:
+                        self.logger.error("toast show: %s" % e)
+                run_on_ui_thread(show)
+                return
+        except Exception as e:
+            self.logger.error("toast failed: %s" % e)
+        try:
+            self.logger.info("TOAST: %s" % msg)
+        except Exception:
+            pass
+
+    def _copy(self, label, text):
+        ctx = self._activity()
+        if ctx is None:
+            ctx = self._app_context()
+        if ctx is None:
+            return False
+        try:
+            from android.content import ClipData, Context
+            cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            return True
+        except Exception as e:
+            self.logger.error("clipboard failed: %s" % e)
+            return False
+
+    # ---------- menu / entry ----------
+
+    def _handle_menu_click(self, context):
+        account = 0
+        if isinstance(context, dict):
+            if context.get("account") is not None:
+                account = context.get("account")
+        elif hasattr(context, "get"):
+            try:
+                if context.get("account") is not None:
+                    account = context.get("account")
+            except Exception:
+                pass
+        activity = self._activity()
+        self._run(account, "current", activity)
+
+    def _run(self, account, mode, activity=None):
+        if activity is None:
+            activity = self._activity()
+        if mode == "pick":
+            self._pick_chat(account, activity)
+        else:
+            did = None
+            try:
+                from client_utils import get_current_dialog_id
+                did = get_current_dialog_id()
+            except Exception:
+                pass
+            if did is None:
+                self._toast("Buka chat target dulu, lalu jalankan lagi.")
+                return
+            self._ask_media(did, account, activity)
+
+    # ---------- pick chat ----------
+
+    def _pick_chat(self, account, activity):
+        dialogs = []
+        try:
+            from client_utils import get_messages_controller
+            mc = get_messages_controller(account)
+            dlgs = mc.getDialogs(0)
+            for d in (dlgs or []):
+                did = getattr(d, "id", None)
+                if did is None:
+                    continue
+                title = self._dialog_title(mc, did)
+                dialogs.append((did, title))
+        except Exception as e:
+            self.logger.error("list dialogs: %s" % e)
+        if not dialogs:
+            self._toast("Tidak bisa ambil daftar chat. Export chat yang sedang dibuka saja.")
+            did = None
+            try:
+                from client_utils import get_current_dialog_id
+                did = get_current_dialog_id()
+            except Exception:
+                pass
+            if did is not None:
+                self._ask_media(did, account, activity)
+            return
+        # try setItems
+        try:
+            from ui.alert import AlertDialogBuilder
+            builder = AlertDialogBuilder(activity)
+            builder.set_title("Pilih Chat")
+            items = [t for _, t in dialogs]
+            def on_item(bld, which):
+                try:
+                    bld.dismiss()
+                except Exception:
+                    pass
+                if isinstance(which, int) and 0 <= which < len(dialogs):
+                    self._ask_media(dialogs[which][0], account, activity)
+            if hasattr(builder, "setItems"):
+                builder.setItems(items, on_item)
+                builder.set_negative_button("Batal", lambda b, w: b.dismiss())
+                builder.show()
+                return
+        except Exception as e:
+            self.logger.error("setItems dialog: %s" % e)
+        # fallback: copy list to clipboard
+        txt = "\n".join("%d. %s (id=%s)" % (i + 1, t, did) for i, (did, t) in enumerate(dialogs))
+        self._copy("rafzexport chats", txt)
+        self._toast("Daftar chat disalin. Gunakan .rafzexport lalu buka chat target.")
+
+    def _dialog_title(self, mc, did):
+        try:
+            if did is not None and did > 0:
+                u = mc.getUser(did)
+                if u is not None:
+                    first = getattr(u, "first_name", None) or ""
+                    last = getattr(u, "last_name", None) or ""
+                    name = (first + " " + last).strip()
+                    if name:
+                        return name
+                    un = getattr(u, "username", None)
+                    if un:
+                        return "@" + str(un)
+            else:
+                cid = did if did > -1000000000000 else did + 1000000000000
+                c = mc.getChat(abs(cid) if cid < 0 else cid)
+                # try direct
+                if c is None:
+                    c = mc.getChat(abs(did))
+                if c is not None:
+                    t = getattr(c, "title", None)
+                    if t:
+                        return str(t)
+        except Exception as e:
+            self.logger.error("dialog title: %s" % e)
+        return str(did)
+
+    # ---------- ask media ----------
+
+    def _ask_media(self, did, account, activity):
+        try:
+            from ui.alert import AlertDialogBuilder
+            builder = AlertDialogBuilder(activity)
+            builder.set_title("Rafz Chat Exporter")
+            builder.set_message("Export chat ini?\n\nDengan media = sertakan info media di JSON.\nTanpa media = hanya pesan teks (skip pesan media-only).")
+            def on_with(bld, which):
+                try:
+                    bld.dismiss()
+                except Exception:
+                    pass
+                self._export_chat(did, True, account, activity)
+            def on_without(bld, which):
+                try:
+                    bld.dismiss()
+                except Exception:
+                    pass
+                self._export_chat(did, False, account, activity)
+            def on_cancel(bld, which):
+                try:
+                    bld.dismiss()
+                except Exception:
+                    pass
+            builder.set_positive_button("Dengan Media", on_with)
+            builder.set_negative_button("Tanpa Media", on_without)
+            builder.set_neutral_button("Batal", on_cancel)
+            builder.set_cancelable(True)
+            builder.show()
+        except Exception as e:
+            self.logger.error("ask media dialog: %s" % e)
+            self._export_chat(did, True, account, activity)
+
+    # ---------- export ----------
+
+    def _export_chat(self, dialog_id, include_media, account, activity):
+        self.export_state = {
+            "dialog_id": dialog_id,
+            "include_media": include_media,
+            "account": account,
+            "activity": activity,
+            "messages": [],
+            "offset_id": 0,
+            "batch": 0,
+            "max_batches": 30,
+            "title": None,
+            "finished": False,
+        }
+        st = self.export_state
+        # title
+        try:
+            from client_utils import get_messages_controller
+            mc = get_messages_controller(account)
+            st["title"] = self._dialog_title(mc, dialog_id)
+        except Exception:
+            pass
+        if not st["title"]:
+            st["title"] = str(dialog_id)
+        self._toast("Export dimulai: %s" % st["title"])
+        self._fetch_next_batch()
+
+    def _parse_message(self, m, mc):
+        out = {"id": getattr(m, "id", None)}
+        d = getattr(m, "date", None)
+        if d:
+            try:
+                out["date"] = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d))
+                out["date_ts"] = int(d)
+            except Exception:
+                out["date"] = d
+        # sender
+        from_id = getattr(m, "from_id", None)
+        sender_id = None
+        if from_id is not None:
+            for a in ("user_id", "channel_id", "chat_id"):
+                v = getattr(from_id, a, None)
+                if v is not None:
+                    sender_id = int(v)
+                    break
+        if sender_id is None:
+            try:
+                sender_id = getattr(m, "sender_id", None)
+            except Exception:
+                sender_id = None
+        out["sender_id"] = sender_id
+        name = None
+        try:
+            if sender_id is not None and sender_id > 0:
+                u = mc.getUser(sender_id)
+                if u is not None:
+                    first = getattr(u, "first_name", None) or ""
+                    last = getattr(u, "last_name", None) or ""
+                    name = (first + " " + last).strip()
+                    if not name:
+                        name = getattr(u, "username", None)
+                    if name:
+                        name = str(name)
+            elif sender_id is not None:
+                c = mc.getChat(abs(sender_id))
+                if c is not None:
+                    name = getattr(c, "title", None)
+        except Exception:
+            pass
+        out["sender_name"] = name if name else (str(sender_id) if sender_id is not None else None)
+        out["text"] = getattr(m, "message", None) or ""
+        # media
+        media = getattr(m, "media", None)
+        media_info = None
+        if media is not None:
+            mtype = type(media).__name__
+            doc = getattr(media, "document", None)
+            photo = getattr(media, "photo", None)
+            if doc is not None:
+                attrs = getattr(doc, "attributes", None) or []
+                fname = None
+                for a in attrs:
+                    fn = getattr(a, "file_name", None)
+                    if fn:
+                        fname = fn
+                media_info = {
+                    "type": "document",
+                    "mime_type": getattr(doc, "mime_type", None),
+                    "size": getattr(doc, "size", None),
+                    "file_name": fname,
+                }
+            elif photo is not None:
+                media_info = {"type": "photo"}
+            else:
+                low = mtype.lower()
+                if "video" in low:
+                    media_info = {"type": "video"}
+                elif "audio" in low or "voice" in low:
+                    media_info = {"type": "audio"}
+                elif "sticker" in low:
+                    media_info = {"type": "sticker"}
+                elif "gif" in low:
+                    media_info = {"type": "gif"}
+                else:
+                    media_info = {"type": mtype}
+        out["media"] = media_info
+        # reply
+        reply = getattr(m, "reply_to", None)
+        if reply is not None:
+            rid = getattr(reply, "reply_to_msg_id", None)
+            if rid is not None:
+                out["reply_to_msg_id"] = rid
+        # forward
+        fwd = getattr(m, "fwd_from", None)
+        if fwd is not None:
+            out["forwarded"] = True
+        # grouped
+        gid = getattr(m, "grouped_id", None)
+        if gid:
+            out["grouped_id"] = gid
+        # entities (mentions/links) count
+        ents = getattr(m, "entities", None)
+        if ents:
+            out["entities_count"] = len(ents)
+        return out
+
+    def _fetch_next_batch(self):
+        st = self.export_state
+        if st is None or st.get("finished"):
+            return
+        if st["batch"] >= st["max_batches"]:
+            self._finalize_export()
+            return
+        st["batch"] += 1
+        dialog_id = st["dialog_id"]
+        account = st["account"]
+        offset_id = st["offset_id"]
+        include_media = st["include_media"]
+        try:
+            from client_utils import get_messages_controller, send_request
+            mc = get_messages_controller(account)
+            try:
+                from org.telegram.tlgen import TLMethod_messages_getHistory as Hist
+            except Exception:
+                from org.telegram.tgnet import TLRPC
+                Hist = TLRPC.TL_messages_getHistory
+            req = Hist()
+            req.peer = mc.getInputPeer(dialog_id)
+            req.limit = 100
+            req.offset_id = offset_id
+            req.max_id = 0
+            req.min_id = 0
+            req.add_offset = 0
+            req.hash = 0
+
+            def on_res(res, err):
+                if err is not None or res is None:
+                    self.logger.error("fetch err: %s" % err)
+                    self._finalize_export()
+                    return
+                msgs = getattr(res, "messages", None) or []
+                if not msgs:
+                    self._finalize_export()
+                    return
+                for m in msgs:
+                    parsed = self._parse_message(m, mc)
+                    if (not include_media) and parsed.get("media") is not None and not (parsed.get("text") or "").strip():
+                        continue
+                    st["messages"].append(parsed)
+                last_id = getattr(msgs[-1], "id", None)
+                if last_id is None or len(msgs) < 100:
+                    self._finalize_export()
+                    return
+                st["offset_id"] = last_id
+                self._fetch_next_batch()
+
+            send_request(req, on_res)
+        except Exception as e:
+            self.logger.error("fetch batch: %s" % e)
+            self._finalize_export()
+
+    def _finalize_export(self):
+        st = self.export_state
+        if st is None or st.get("finished"):
+            return
+        st["finished"] = True
+        msgs = st["messages"]
+        try:
+            os.makedirs(OUT_DIR, exist_ok=True)
+            safe_title = re.sub(r"[^\w\-]", "_", st["title"] or "chat")[:40]
+            fname = "export_%s_%s.json" % (safe_title, int(time.time()))
+            fpath = os.path.join(OUT_DIR, fname)
+            payload = {
+                "chat_id": st["dialog_id"],
+                "chat_title": st["title"],
+                "exported_at": self._ts(),
+                "message_count": len(msgs),
+                "include_media_metadata": st["include_media"],
+                "messages": msgs,
+            }
+            with open(fpath, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False, indent=2)
+            self._toast("Export selesai: %d pesan. Kirim ke Saved Messages..." % len(msgs))
+            # send file to Saved Messages
+            try:
+                from client_utils import send_document, get_user_config
+                me = get_user_config(st["account"]).getClientUserId()
+                send_document(me, fpath, caption="Rafz export: %s (%d pesan)" % (st["title"], len(msgs)), account=st["account"])
+            except Exception as e:
+                self.logger.error("send doc: %s" % e)
+                self._toast("Gagal kirim file: %s" % e)
+            # upload to buzzheavier
+            self._upload_buzzheavier(fpath, st)
+        except Exception as e:
+            self.logger.error("finalize export: %s" % e)
+            self._toast("Export gagal: %s" % e)
+
+    def _upload_buzzheavier(self, fpath, st):
+        def worker():
+            try:
+                import urllib.request as ur
+                fname = os.path.basename(fpath)
+                url = "https://w.buzzheavier.com/" + urllib.parse.quote(fname)
+                data = open(fpath, "rb").read()
+                req = ur.Request(url, data=data, method="PUT")
+                req.add_header("Content-Type", "application/octet-stream")
+                with ur.urlopen(req, timeout=300) as resp:
+                    body = resp.read().decode("utf-8", "replace")
+                link = None
+                try:
+                    j = json.loads(body)
+                    d = j.get("data") if isinstance(j, dict) else None
+                    if not isinstance(d, dict):
+                        d = j if isinstance(j, dict) else None
+                    did = None
+                    if isinstance(d, dict):
+                        did = d.get("id")
+                    if did is None and isinstance(j, dict):
+                        did = j.get("id")
+                    if did is not None:
+                        link = "https://buzzheavier.com/" + str(did)
+                except Exception:
+                    pass
+                if link:
+                    try:
+                        from client_utils import send_text, get_user_config
+                        me = get_user_config(st["account"]).getClientUserId()
+                        send_text(me, "Rafz export link: %s" % link, account=st["account"])
+                    except Exception as e:
+                        self.logger.error("send link: %s" % e)
+                    self._toast("Upload OK: %s" % link)
+                else:
+                    self._toast("Upload selesai tapi link tidak terbaca. Response: %s" % body[:200])
+            except Exception as e:
+                self.logger.error("buzzheavier upload: %s" % e)
+                self._toast("Upload buzzheavier gagal: %s" % e)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ---------- settings ----------
+
+    def create_settings(self):
+        try:
+            from ui.settings import Text
+            return [
+                Text(text="Export Chat Sekarang", subtext="Export chat yang sedang dibuka", icon="msg_download",
+                     on_click=self._handle_settings_export),
+            ]
+        except Exception as e:
+            self.logger.error("create_settings: %s" % e)
+            return []
+
+    def _handle_settings_export(self, view):
+        activity = None
+        try:
+            ctx = view.getContext() if hasattr(view, "getContext") else None
+            if ctx is not None and hasattr(ctx, "getWindow"):
+                activity = ctx
+        except Exception as e:
+            self.logger.error("settings view context: %s" % e)
+        if activity is None:
+            activity = self._activity()
+        account = 0
+        self._run(account, "current", activity)

@@ -17,6 +17,19 @@
       "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@caa8811e2fbb797c6df11bacfa73526929193445/plugins/rafz_limit_checker.plugin",
       "sha256": "fd62117dff9db22e371641efb0d51766f326e1d195c428f89a8b509542358b60",
       "size": 62177
+    },
+    {
+      "id": "rafz_chat_exporter",
+      "name": "Rafz Chat Exporter",
+      "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
+      "author": "@rafzbotz",
+      "version": "1.0.0",
+      "category": [
+        "tools"
+      ],
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@main/plugins/rafz_chat_exporter.plugin",
+      "sha256": "1960cec201d23b98cc26034aec00b57bb8dd1df70a47c43bd3255964dbdd091e",
+      "size": 22685
     }
   ]
 }
