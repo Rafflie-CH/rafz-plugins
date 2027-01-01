@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org."
 __author__ = "@rafzbotz"
-__version__ = "1.0.24"
+__version__ = "1.0.25"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -172,7 +172,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.24 active")
+        self.logger.info("rafz_limit_checker 1.0.25 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -702,8 +702,16 @@ class RafzLimitChecker(BasePlugin):
         # if freeze keywords present, override detected label
         if freeze:
             detected = "FROZEN / DEACTIVATED ACCOUNT (akun beku/nonaktif)"
+        # matched limit rule codes (helps AI pick the right branch)
+        detected_codes = []
+        for e in self.errors:
+            up = str(e.get("error", "")).upper()
+            for code, _label in LIMIT_RULES:
+                if code in up and code not in detected_codes:
+                    detected_codes.append(code)
         evidence = {
             "detected_issue": detected,
+            "detected_limit_codes": detected_codes,
             "freeze_detected": freeze,
             "rpc_errors_last20": self.errors[-20:],
             "spambot_or_notice_snippets_last8": self.snippets[-8:],
@@ -715,6 +723,16 @@ class RafzLimitChecker(BasePlugin):
             "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
         }
         # NOTE: examples are used ONLY for writing style/tone, never copied verbatim.
+        normal_spam_style = (
+            "English casual human style: sincere, polite, natural; short-to-medium sentences. "
+            "Structure: 'Hello, I believe my account was restricted by mistake due to an automated filter.'; "
+            "then state normal daily use (chat friends/family, community groups); no intent to violate rules or spam; "
+            "request a review and lifting of the restriction; thank you.\n"
+            "Russian formal style: formal polite. Structure: 'Команда поддержки Telegram,'; account suddenly got a "
+            "sending restriction and cannot start dialogs/message others; automated protection mistakenly treated normal "
+            "activity as spam; official confirmation never did mass mailing, suspicious links, or prohibited content; "
+            "account used only for important daily personal connections; request manual review and removal of restrictions; thanks."
+        )
         limit_abuse_style = (
             "English casual human style: sincere, short sentences, polite but urgent, like a real person. "
             "Structure: greeting to Telegram Support Team; state the abuse/spam limitation; explain account was "
@@ -736,15 +754,23 @@ class RafzLimitChecker(BasePlugin):
             "do not invent facts. If a field is missing in evidence, keep a bracket placeholder like [phone number].\n\n"
             "CAPTURED EVIDENCE (JSON):\n" + json.dumps(evidence, ensure_ascii=False, default=str) + "\n\n"
             "STYLE REFERENCES (match tone and structure only, do NOT copy any example text verbatim):\n"
-            "Limit abuse email style:\n" + limit_abuse_style + "\n\n"
-            "Unfreeze style:\n" + unfreeze_style + "\n\n"
+            "Normal spam-limit style (use for PEER_FLOOD / generic spam limit):\n" + normal_spam_style + "\n\n"
+            "Limit abuse email style (use for USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED):\n" + limit_abuse_style + "\n\n"
+            "Unfreeze style (use for FROZEN* / USER_DEACTIVATED / ACCOUNT_DISABLED):\n" + unfreeze_style + "\n\n"
             "TASK:\n"
-            "1) Identify the issue type from evidence using the detected_issue label: spam/abuse vs frozen/deactivated vs flood-wait/rate-limit vs privacy/access vs session/auth vs quota vs other.\n"
+            "1) Identify the issue type from evidence using detected_limit_codes and detected_issue: "
+            "normal spam limit (PEER_FLOOD) vs abuse/spam ban (USER_RESTRICTED, USER_DEACTIVATED_BAN, PHONE_NUMBER_BANNED) "
+            "vs frozen/deactivated vs flood-wait/rate-limit vs privacy/access vs session/auth vs quota vs other.\n"
             "2) Generate ONLY the sections that apply:\n\n"
-            "A) If spam/abuse limit (PEER_FLOOD / USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED):\n"
+            "A) If normal spam limit (PEER_FLOOD / generic SPAM):\n"
+            "   - SPAMBOT APPEAL to @SpamBot (one text, 2 languages):\n"
+            "     * Text (English) casual human, max ~120 words, using normal spam-limit style.\n"
+            "     * Text (Russian) formal polite, max ~120 words.\n"
+            "   Do NOT generate an email for this case.\n\n"
+            "B) If abuse/spam ban (USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED):\n"
             "   - EMAIL APPEAL to abuse@telegram.org:\n"
             "     * Subject (English)\n"
-            "     * Body (English) casual natural human style, sincere, short sentences, max ~250 words.\n"
+            "     * Body (English) casual natural human style, sincere, short sentences, max ~250 words, using limit abuse style.\n"
             "     * Subject (Russian) formal polite.\n"
             "     * Body (Russian) formal polite, max ~250 words.\n"
             "     Include account details: phone, Telegram ID, username, device, recovery date (login date not account creation).\n"
@@ -754,15 +780,13 @@ class RafzLimitChecker(BasePlugin):
             "     * Text #2 - English (casual human)\n"
             "     * Text #2 - Russian (formal)\n"
             "     Each text max 120 words, ready to paste, no placeholders except missing fields.\n\n"
-            "B) If frozen/deactivated (FROZEN* / USER_DEACTIVATED / ACCOUNT_DISABLED):\n"
+            "C) If frozen/deactivated (FROZEN* / USER_DEACTIVATED / ACCOUNT_DISABLED):\n"
             "   - UNFREEZE APPEAL to @SpamBot:\n"
             "     * English version (use unfreeze style: hello, how discovered Telegram, average daily use)\n"
             "     * Russian version (formal)\n"
             "   (Frozen accounts are appealed via @SpamBot, not email.)\n\n"
-            "C) If flood-wait/rate-limit (FLOOD_WAIT_ / SLOWMODE / etc):\n"
+            "D) If flood-wait/rate-limit (FLOOD_WAIT_ / SLOWMODE / etc):\n"
             "   - No appeal text. Output a short note: wait X seconds, retry; not a ban.\n\n"
-            "D) If session/auth (SESSION_* / AUTH_KEY_*):\n"
-            "   - No appeal. Output a short note: log out and log in again.\n\n"
             "E) If privacy/access (USER_PRIVACY_* / CHAT_*_FORBIDDEN / blocked):\n"
             "   - No appeal. Output a short note: target settings or chat restriction, not an account ban.\n\n"
             "F) If quota/too-much (TOO_MUCH / TOO_MANY / LIMIT_EXCEEDED / etc):\n"
@@ -778,6 +802,8 @@ class RafzLimitChecker(BasePlugin):
             "- If Text #1 gets no result or is rejected, try Text #2, then retry Text #1 again later.\n"
             "- Check for a reply every 1 hour; do not spam repeated messages.\n"
             "- If still blocked after 24h, repeat with the other language version.\n"
+            "Wrap every final appeal text (email body, spambot text, unfreeze text) in a fenced code block "
+            "(triple backticks) so it can be copied easily. Do not add commentary outside the requested sections.\n"
             "End with a one-line thanks."
         )
 
