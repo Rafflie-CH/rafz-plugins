@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.9"
+__version__ = "1.0.10"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -54,7 +54,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.9 active")
+        self.logger.info("rafz_limit_checker 1.0.10 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -253,6 +253,13 @@ class RafzLimitChecker(BasePlugin):
 
     def _activity(self):
         try:
+            from org.telegram.ui import LaunchActivity
+            inst = getattr(LaunchActivity, "instance", None)
+            if self._is_activity(inst):
+                return inst
+        except Exception as e:
+            self.logger.error("LaunchActivity.instance lookup: %s" % e)
+        try:
             from client_utils import get_last_fragment
             frag = get_last_fragment()
             if frag is not None:
@@ -388,6 +395,14 @@ class RafzLimitChecker(BasePlugin):
                 activity = getattr(fragment, "getParentActivity", lambda: None)()
             except Exception as e:
                 self.logger.error("menu fragment activity: %s" % e)
+        if not self._is_activity(activity):
+            try:
+                from org.telegram.ui import LaunchActivity
+                inst = getattr(LaunchActivity, "instance", None)
+                if self._is_activity(inst):
+                    activity = inst
+            except Exception as e:
+                self.logger.error("LaunchActivity.instance menu: %s" % e)
         if not self._is_activity(activity):
             activity = self._activity()
         self._run(account, "dialog", activity)
