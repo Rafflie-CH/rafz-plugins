@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Salin Log / Salin Prompt / Tutup."
 __author__ = "@rafzbotz"
-__version__ = "1.0.5"
+__version__ = "1.0.6"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -40,22 +40,10 @@ class RafzLimitChecker(BasePlugin):
             self.add_hook(prefix, match_substring=True)
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
-        self.logger.info("rafz_limit_checker 1.0.5 active")
+        self.add_on_send_message_hook()
+        self.logger.info("rafz_limit_checker 1.0.6 active")
 
     def pre_request_hook(self, request_name, account, request):
-        # Intercept TL_messages_sendMessage untuk command .rafzlc
-        if request_name == "TL_messages_sendMessage":
-            msg_text = getattr(request, "message", "") or ""
-            if msg_text.strip().lower() == ".rafzlc":
-                self.logger.info("command .rafzlc detected via pre_request_hook")
-                self._run(account, "dialog")
-                return HookResult(strategy=HookStrategy.CANCEL)
-            if msg_text.strip().lower() in (".rafzlc prompt", ".rafzlc p"):
-                self._run(account, "prompt")
-                return HookResult(strategy=HookStrategy.CANCEL)
-            if msg_text.strip().lower() in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
-                self._run(account, "detail")
-                return HookResult(strategy=HookStrategy.CANCEL)
         return HookResult()
 
     def post_request_hook(self, request_name, account, response, error):
@@ -90,6 +78,25 @@ class RafzLimitChecker(BasePlugin):
                 self.snippets = self.snippets[-50:]
         except Exception as e:
             self.logger.error("update hook: %s" % e)
+        return HookResult()
+
+    def on_send_message_hook(self, account, params):
+        try:
+            raw = (getattr(params, "message", "") or "").strip()
+            if not raw.lower().startswith(".rafzlc"):
+                return HookResult()
+            low = raw.lower()
+            if low in (".rafzlc prompt", ".rafzlc p"):
+                mode = "prompt"
+            elif low in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
+                mode = "detail"
+            else:
+                mode = "dialog"
+            self.logger.info("command matched mode=%s" % mode)
+            self._run(account, mode)
+            return HookResult(strategy=HookStrategy.CANCEL)
+        except Exception as e:
+            self.logger.error("send hook: %s" % e)
         return HookResult()
 
     # ---------- helpers ----------
@@ -225,8 +232,7 @@ class RafzLimitChecker(BasePlugin):
         if obj is None:
             return False
         try:
-            name = obj.getClass().getName()
-            if "Activity" in name:
+            if "Activity" in obj.getClass().getName():
                 return True
         except Exception:
             pass
@@ -236,7 +242,6 @@ class RafzLimitChecker(BasePlugin):
         for a in ("activity", "context"):
             v = getattr(self, a, None)
             if self._is_activity(v):
-                self.logger.info("activity from self.%s" % a)
                 return v
         try:
             from java.lang import Class
@@ -246,41 +251,9 @@ class RafzLimitChecker(BasePlugin):
             if act is not None and hasattr(act, "get"):
                 act = act.get()
             if self._is_activity(act):
-                self.logger.info("activity from ActivityController")
                 return act
         except Exception as e:
             self.logger.error("ActivityController lookup: %s" % e)
-        try:
-            from java.lang import Class
-            at_cls = Class.forName("android.app.ActivityThread")
-            current = at_cls.getMethod("currentActivityThread").invoke(None)
-            field = at_cls.getDeclaredField("mActivities")
-            field.setAccessible(True)
-            values = field.get(current).values()
-            it = values.iterator()
-            best = None
-            while it.hasNext():
-                rec = it.next()
-                try:
-                    af = rec.getClass().getDeclaredField("activity")
-                    af.setAccessible(True)
-                    act = af.get(rec)
-                except Exception:
-                    continue
-                if act is None:
-                    continue
-                try:
-                    if bool(act.getClass().getMethod("isFinishing").invoke(act)):
-                        continue
-                except Exception:
-                    pass
-                best = act
-            if self._is_activity(best):
-                self.logger.info("activity from mActivities")
-                return best
-        except Exception as e:
-            self.logger.error("mActivities lookup: %s" % e)
-        self.logger.error("activity lookup: ALL FAILED")
         return None
 
     def _copy(self, label, text):
@@ -329,8 +302,6 @@ class RafzLimitChecker(BasePlugin):
                 self.logger.info("dialog shown OK")
             except Exception as e:
                 self.logger.error("show() failed: %s" % e)
-                self._toast("dialog gagal: %s" % e)
-                self._copy("rafzlc prompt", prompt)
         Handler(Looper.getMainLooper()).post(build)
 
     # ---------- entry ----------
@@ -352,10 +323,12 @@ class RafzLimitChecker(BasePlugin):
         if mode == "detail":
             self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "clipboard gagal")
             return
+        # dialog mode: SALIN PROMPT DULU (safety terbukti), baru coba dialog
+        self._copy("rafzlc prompt", prompt)
         act = self._activity()
         if act is not None:
             self._show_dialog(act, detail, prompt)
-            return
-        self._copy("rafzlc prompt", prompt)
-        self._toast("dialog gagal (Activity nggak ketemu), PROMPT disalin")
-        self.logger.info("report ready mode=dialog-fallback")
+            self._toast("Dialog dibuka. Prompt juga udah di clipboard.")
+        else:
+            self._toast("Dialog gagal (Activity nggak ketemu), PROMPT udah di clipboard")
+        self.logger.info("report ready mode=%s" % mode)
