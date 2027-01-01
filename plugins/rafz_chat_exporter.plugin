@@ -653,6 +653,10 @@ class RafzChatExporter(BasePlugin):
     # ---------- export ----------
 
     def _export_chat(self, dialog_id, include_media, account, activity):
+        if self.export_state and self.export_state.get("active") and not self.export_state.get("finished"):
+            self._toast("Export masih berjalan. Buka progress untuk memantau.")
+            self._open_progress_ui()
+            return
         self.export_state = {
             "dialog_id": dialog_id,
             "include_media": include_media,

@@ -28,8 +28,8 @@
         "tools"
       ],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_chat_exporter.plugin",
-      "sha256": "f429627c58fbfd2cb5e1d5eed45238601de30f3ba1212f92dd2393923e12f406",
-      "size": 39216
+      "sha256": "d125679fd76ed016dc00a2d9c8d10eff853b991a56d8345fe75bc8598ae60fbb",
+      "size": 39460
     },
     {
       "id": "rafz_update_checker",
