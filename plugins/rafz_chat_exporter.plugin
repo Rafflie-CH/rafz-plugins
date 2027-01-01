@@ -6,7 +6,7 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link."
 __author__ = "@rafzbotz"
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -29,7 +29,7 @@ class RafzChatExporter(BasePlugin):
 
     def on_plugin_load(self):
         self.export_state = None
-        self.logger.info("rafz_chat_exporter 1.0.0 active")
+        self.logger.info("rafz_chat_exporter 1.0.1 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
             self.add_menu_item(MenuItemData(
@@ -159,16 +159,63 @@ class RafzChatExporter(BasePlugin):
 
     def _handle_menu_click(self, context):
         account = 0
+        did = None
         if isinstance(context, dict):
             if context.get("account") is not None:
                 account = context.get("account")
+            for k in ("dialog_id", "dialogId", "chatId", "chat_id"):
+                v = context.get(k)
+                if v is not None:
+                    did = v
+                    break
         elif hasattr(context, "get"):
             try:
                 if context.get("account") is not None:
                     account = context.get("account")
+                for k in ("dialog_id", "dialogId", "chatId", "chat_id"):
+                    v = context.get(k)
+                    if v is not None:
+                        did = v
+                        break
             except Exception:
                 pass
+        if did is None:
+            # try fragment from context
+            frag = None
+            if isinstance(context, dict):
+                frag = context.get("fragment")
+            elif hasattr(context, "get"):
+                try:
+                    frag = context.get("fragment")
+                except Exception:
+                    frag = None
+            if frag is not None:
+                for call in (lambda: getattr(frag, "getDialogId", lambda: None)(), lambda: getattr(frag, "getDialogId", lambda x: None)(account)):
+                    try:
+                        v = call()
+                        if v is not None:
+                            did = v
+                            break
+                    except Exception:
+                        pass
+            if did is None:
+                try:
+                    from client_utils import get_last_fragment
+                    frag = get_last_fragment()
+                    if frag is not None:
+                        try:
+                            did = frag.getDialogId()
+                        except Exception:
+                            try:
+                                did = frag.getDialogId(account)
+                            except Exception:
+                                did = None
+                except Exception:
+                    pass
         activity = self._activity()
+        if did is not None:
+            self._ask_media(did, account, activity)
+            return
         self._run(account, "current", activity)
 
     def _run(self, account, mode, activity=None):
@@ -178,11 +225,52 @@ class RafzChatExporter(BasePlugin):
             self._pick_chat(account, activity)
         else:
             did = None
-            try:
-                from client_utils import get_current_dialog_id
-                did = get_current_dialog_id()
-            except Exception:
-                pass
+            for fn in ("get_current_dialog_id",):
+                try:
+                    from client_utils import get_current_dialog_id as _g
+                    did = _g()
+                    if did is not None:
+                        break
+                except Exception:
+                    pass
+            if did is None:
+                # try last fragment (ChatActivity.getDialogId)
+                try:
+                    from client_utils import get_last_fragment
+                    frag = get_last_fragment()
+                    if frag is not None:
+                        for a in ("dialogId", "currentDialogId", "chatId", "dialog_id"):
+                            v = getattr(frag, a, None)
+                            if v is not None:
+                                did = v
+                                break
+                        if did is None:
+                            for call in (lambda: frag.getDialogId(), lambda: frag.getDialogId(account)):
+                                try:
+                                    v = call()
+                                    if v is not None:
+                                        did = v
+                                        break
+                                except Exception:
+                                    pass
+                        if did is None:
+                            try:
+                                cur = getattr(frag, "getCurrentChat", lambda: None)()
+                                if cur is not None:
+                                    cid = getattr(cur, "id", None)
+                                    if cid is not None:
+                                        did = -abs(cid) if getattr(cur, "migrated_to", None) is None else cid
+                            except Exception:
+                                pass
+                except Exception:
+                    pass
+            if did is None:
+                # try activity/fragment from context
+                try:
+                    if hasattr(activity, "getCurrentDialogId"):
+                        did = activity.getCurrentDialogId()
+                except Exception:
+                    pass
             if did is None:
                 self._toast("Buka chat target dulu, lalu jalankan lagi.")
                 return
@@ -492,8 +580,9 @@ class RafzChatExporter(BasePlugin):
         try:
             os.makedirs(OUT_DIR, exist_ok=True)
             safe_title = re.sub(r"[^\w\-]", "_", st["title"] or "chat")[:40]
-            fname = "export_%s_%s.json" % (safe_title, int(time.time()))
-            fpath = os.path.join(OUT_DIR, fname)
+            base = "export_%s_%s" % (safe_title, int(time.time()))
+            json_name = base + ".json"
+            json_path = os.path.join(OUT_DIR, json_name)
             payload = {
                 "chat_id": st["dialog_id"],
                 "chat_title": st["title"],
@@ -502,19 +591,25 @@ class RafzChatExporter(BasePlugin):
                 "include_media_metadata": st["include_media"],
                 "messages": msgs,
             }
-            with open(fpath, "w", encoding="utf-8") as f:
+            with open(json_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
+            # zip the json
+            import zipfile
+            zip_name = base + ".zip"
+            zip_path = os.path.join(OUT_DIR, zip_name)
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(json_path, arcname=json_name)
             self._toast("Export selesai: %d pesan. Kirim ke Saved Messages..." % len(msgs))
-            # send file to Saved Messages
+            # send zip to Saved Messages
             try:
                 from client_utils import send_document, get_user_config
                 me = get_user_config(st["account"]).getClientUserId()
-                send_document(me, fpath, caption="Rafz export: %s (%d pesan)" % (st["title"], len(msgs)), account=st["account"])
+                send_document(me, zip_path, caption="Rafz export: %s (%d pesan)" % (st["title"], len(msgs)), account=st["account"])
             except Exception as e:
                 self.logger.error("send doc: %s" % e)
                 self._toast("Gagal kirim file: %s" % e)
-            # upload to buzzheavier
-            self._upload_buzzheavier(fpath, st)
+            # upload zip to buzzheavier
+            self._upload_buzzheavier(zip_path, st)
         except Exception as e:
             self.logger.error("finalize export: %s" % e)
             self._toast("Export gagal: %s" % e)

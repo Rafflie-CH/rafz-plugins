@@ -1,0 +1,365 @@
+import json, os, re, time, threading, urllib.parse
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+
+__id__ = "rafz_update_checker"
+__name__ = "Rafz Update Checker"
+__description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung."
+__author__ = "@rafzbotz"
+__version__ = "1.0.0"
+__category__ = ["tools"]
+__app_version__ = ">=12.5.1"
+__sdk_version__ = ">=1.4.7.2"
+
+import tempfile as _tempfile
+
+def _resolve_out_dir():
+    for candidate in ("/sdcard/Download/rafzupdates", os.path.join(_tempfile.gettempdir(), "rafzupdates")):
+        try:
+            os.makedirs(candidate, exist_ok=True)
+            return candidate
+        except Exception:
+            continue
+    return _tempfile.gettempdir()
+
+OUT_DIR = _resolve_out_dir()
+
+REGISTRY_URL = "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/extera-plugins.json"
+
+
+class RafzUpdateChecker(BasePlugin):
+
+    def on_plugin_load(self):
+        self.logger.info("rafz_update_checker 1.0.0 active")
+        try:
+            from base_plugin import MenuItemData, MenuItemType
+            self.add_menu_item(MenuItemData(
+                menu_type=MenuItemType.DRAWER_MENU,
+                text="Rafz Update Checker",
+                on_click=self._handle_menu_click,
+                icon="msg_download",
+                subtext="Cek update semua plugin Rafz",
+            ))
+        except Exception as e:
+            self.logger.error("menu item: %s" % e)
+        self.add_on_send_message_hook()
+        # auto check in background
+        threading.Thread(target=self._auto_check, daemon=True).start()
+
+    def on_send_message_hook(self, account, params):
+        try:
+            raw = str(getattr(params, "message", "") or "").strip()
+            if not raw.lower().startswith((".rafzupdate", ".rafzcheck", ".rafzup")):
+                return HookResult()
+            self._run(account)
+            return HookResult(strategy=HookStrategy.CANCEL)
+        except Exception as e:
+            self.logger.error("send hook: %s" % e)
+        return HookResult()
+
+    # ---------- helpers ----------
+
+    def _ts(self):
+        return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _activity(self):
+        try:
+            from org.telegram.ui import LaunchActivity
+            inst = getattr(LaunchActivity, "instance", None)
+            if inst is not None and hasattr(inst, "getWindow"):
+                return inst
+        except Exception:
+            pass
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                act = getattr(frag, "getParentActivity", lambda: None)()
+                if act is not None and hasattr(act, "getWindow"):
+                    return act
+        except Exception:
+            pass
+        try:
+            from android.app import ActivityThread
+            thread = ActivityThread.currentActivityThread()
+            if thread is not None:
+                acts = getattr(thread, "getActivities", lambda: None)()
+                if acts is not None:
+                    values = acts.values() if hasattr(acts, "values") else acts
+                    for rec in values:
+                        act = getattr(rec, "activity", None)
+                        if act is not None and hasattr(act, "getWindow") and not getattr(act, "isFinishing", lambda: False)():
+                            return act
+        except Exception:
+            pass
+        return None
+
+    def _version_tuple(self, v):
+        out = []
+        for part in str(v).split("."):
+            num = ""
+            for ch in part:
+                if ch.isdigit():
+                    num += ch
+                else:
+                    break
+            out.append(int(num) if num else 0)
+        while len(out) < 3:
+            out.append(0)
+        return tuple(out)
+
+    def _toast(self, msg):
+        try:
+            from ui.bulletin import BulletinHelper
+            BulletinHelper.show_info(msg)
+        except Exception:
+            try:
+                from android.widget import Toast
+                from org.telegram.messenger import ApplicationLoader
+                ctx = ApplicationLoader.applicationContext
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            except Exception as e:
+                self.logger.error("toast: %s" % e)
+
+    def _handle_menu_click(self, context):
+        account = 0
+        if isinstance(context, dict):
+            if context.get("account") is not None:
+                account = context.get("account")
+        elif hasattr(context, "get"):
+            try:
+                if context.get("account") is not None:
+                    account = context.get("account")
+            except Exception:
+                pass
+        self._run(account)
+
+    def _auto_check(self):
+        try:
+            time.sleep(8)
+            outdated = self._fetch_outdated()
+            if outdated:
+                names = ", ".join(o["name"] for o in outdated[:3])
+                more = " +%d" % (len(outdated) - 3) if len(outdated) > 3 else ""
+                self._toast("Update tersedia: %s%s" % (names, more))
+        except Exception as e:
+            self.logger.error("auto check: %s" % e)
+
+    def _fetch_outdated(self):
+        import urllib.request as ur
+        with ur.urlopen(REGISTRY_URL, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        plugins = data.get("plugins", [])
+        # installed map
+        installed = {}
+        try:
+            from com.exteragram.messenger.plugins import PluginsController
+            pc = PluginsController.getInstance()
+            pm = pc.getPlugins()
+            # pm is a Map
+            try:
+                keys = pm.keySet() if hasattr(pm, "keySet") else list(pm.keys())
+            except Exception:
+                keys = []
+            for k in keys:
+                try:
+                    pl = pm.get(k) if hasattr(pm, "get") else pm[k]
+                    installed[str(k)] = getattr(pl, "getVersion", lambda: None)()
+                except Exception:
+                    pass
+        except Exception as e:
+            self.logger.error("installed plugins: %s" % e)
+        outdated = []
+        for p in plugins:
+            pid = p.get("id")
+            remote = p.get("version")
+            cur = installed.get(pid)
+            if cur is None:
+                # not installed -> skip (or could recommend install)
+                continue
+            if self._version_tuple(remote) > self._version_tuple(cur):
+                outdated.append({
+                    "id": pid,
+                    "name": p.get("name") or pid,
+                    "current": cur,
+                    "remote": remote,
+                    "file": p.get("file"),
+                    "sha256": p.get("sha256"),
+                })
+        return outdated
+
+    def _run(self, account):
+        act = self._activity()
+        self._toast("Cek update semua plugin...")
+        loading = {"dlg": None}
+        if act is not None:
+            try:
+                from ui.alert import AlertDialogBuilder
+                from android.os import Handler, Looper
+                def show_loading():
+                    try:
+                        try:
+                            b = AlertDialogBuilder(act, AlertDialogBuilder.ALERT_TYPE_SPINNER)
+                        except Exception:
+                            b = AlertDialogBuilder(act)
+                        b.set_title("Cek Update")
+                        b.set_message("Loading...")
+                        b.set_cancelable(False)
+                        b.show()
+                        loading["dlg"] = b
+                    except Exception as e:
+                        self.logger.error("loading dialog: %s" % e)
+                Handler(Looper.getMainLooper()).post(show_loading)
+            except Exception as e:
+                self.logger.error("loading dialog setup: %s" % e)
+
+        def dismiss_loading():
+            try:
+                b = loading.get("dlg")
+                if b is not None:
+                    b.dismiss()
+            except Exception:
+                pass
+
+        def worker():
+            try:
+                outdated = self._fetch_outdated()
+                if not outdated:
+                    self._toast("Semua plugin sudah versi terbaru.")
+                    return
+                # show list dialog
+                def show_list():
+                    try:
+                        from ui.alert import AlertDialogBuilder
+                        builder = AlertDialogBuilder(act if act is not None else self._activity())
+                        builder.set_title("Update Tersedia (%d)" % len(outdated))
+                        items = ["%s: %s -> %s" % (o["name"], o["current"], o["remote"]) for o in outdated]
+                        def on_item(bld, which):
+                            try:
+                                bld.dismiss()
+                            except Exception:
+                                pass
+                            if isinstance(which, int) and 0 <= which < len(outdated):
+                                self._install_one(outdated[which], act)
+                        if hasattr(builder, "setItems"):
+                            builder.setItems(items, on_item)
+                        builder.set_negative_button("Tutup", lambda b, w: b.dismiss())
+                        builder.set_cancelable(True)
+                        builder.show()
+                    except Exception as e:
+                        self.logger.error("show list: %s" % e)
+                        # fallback copy
+                        txt = "\n".join(items)
+                        self._copy("rafz updates", txt)
+                        self._toast("Daftar update disalin ke clipboard.")
+                try:
+                    from android.os import Handler, Looper
+                    Handler(Looper.getMainLooper()).post(show_list)
+                except Exception:
+                    show_list()
+            except Exception as e:
+                self.logger.error("update check: %s" % e)
+                self._toast("Gagal cek update: %s" % e)
+            finally:
+                try:
+                    from android.os import Handler, Looper
+                    Handler(Looper.getMainLooper()).post(dismiss_loading)
+                except Exception:
+                    dismiss_loading()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _copy(self, label, text):
+        try:
+            from android.content import ClipData, Context
+            ctx = self._app_context() if hasattr(self, "_app_context") else None
+            if ctx is None:
+                try:
+                    from org.telegram.messenger import ApplicationLoader
+                    ctx = ApplicationLoader.applicationContext
+                except Exception:
+                    ctx = None
+            if ctx is None:
+                return
+            cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        except Exception as e:
+            self.logger.error("clipboard: %s" % e)
+
+    def _app_context(self):
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            return ApplicationLoader.applicationContext
+        except Exception:
+            return None
+
+    def _install_one(self, info, activity):
+        self._toast("Download %s %s..." % (info["name"], info["remote"]))
+        def worker():
+            try:
+                import urllib.request as ur
+                url = info["file"]
+                if not url:
+                    self._toast("URL update tidak ada")
+                    return
+                os.makedirs(OUT_DIR, exist_ok=True)
+                dest = os.path.join(OUT_DIR, "%s_latest.plugin" % info["id"])
+                with ur.urlopen(url, timeout=60) as resp:
+                    payload = resp.read()
+                with open(dest, "wb") as f:
+                    f.write(payload)
+                expected = info.get("sha256")
+                if expected:
+                    import hashlib
+                    actual = hashlib.sha256(payload).hexdigest()
+                    if actual != expected:
+                        self._toast("Checksum tidak cocok")
+                        return
+                fragment = None
+                try:
+                    from client_utils import get_last_fragment
+                    fragment = get_last_fragment()
+                except Exception:
+                    fragment = None
+                if fragment is None:
+                    try:
+                        from org.telegram.ui import LaunchActivity
+                        fragment = LaunchActivity.getSafeLastFragment()
+                    except Exception:
+                        fragment = None
+                def show_installer():
+                    try:
+                        from com.exteragram.messenger.plugins import PluginsController
+                        if fragment is None:
+                            self._toast("Fragment tidak ditemukan")
+                            return
+                        PluginsController.getInstance().showInstallDialog(fragment, dest, False)
+                        self._toast("Dialog install dibuka")
+                    except Exception as e:
+                        self.logger.error("showInstallDialog: %s" % e)
+                        self._toast("Gagal buka installer: %s" % e)
+                try:
+                    from android.os import Handler, Looper
+                    Handler(Looper.getMainLooper()).post(show_installer)
+                except Exception:
+                    show_installer()
+            except Exception as e:
+                self.logger.error("install one: %s" % e)
+                self._toast("Gagal: %s" % e)
+        threading.Thread(target=worker, daemon=True).start()
+
+    # ---------- settings ----------
+
+    def create_settings(self):
+        try:
+            from ui.settings import Text
+            return [
+                Text(text="Cek Update Semua Plugin", subtext="Cek versi terbaru semua plugin Rafz", icon="msg_download",
+                     on_click=self._handle_settings_check),
+            ]
+        except Exception as e:
+            self.logger.error("create_settings: %s" % e)
+            return []
+
+    def _handle_settings_check(self, view):
+        self._run(0)

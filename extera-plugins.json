@@ -23,13 +23,26 @@
       "name": "Rafz Chat Exporter",
       "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
       "author": "@rafzbotz",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": [
         "tools"
       ],
       "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@main/plugins/rafz_chat_exporter.plugin",
-      "sha256": "1960cec201d23b98cc26034aec00b57bb8dd1df70a47c43bd3255964dbdd091e",
-      "size": 22685
+      "sha256": "7bf031f2c8765361e8eb0c81e2bc44c5c38cca18597ef525a72832d0c46342a0",
+      "size": 26881
+    },
+    {
+      "id": "rafz_update_checker",
+      "name": "Rafz Update Checker",
+      "description": "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung.",
+      "author": "@rafzbotz",
+      "version": "1.0.0",
+      "category": [
+        "tools"
+      ],
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@main/plugins/rafz_update_checker.plugin",
+      "sha256": "f8925ef2c8599e7ccc688a4129127d7e3fd274c907b1f4ae78927ac089021324",
+      "size": 14501
     }
   ]
 }
