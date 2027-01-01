@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.20"
+__version__ = "1.0.21"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -50,6 +50,7 @@ class RafzLimitChecker(BasePlugin):
         self.current_account = None
         self.session_info = self._capture_session_info()
         self.device_info = self._capture_device_info()
+        self.extra_info = {}
         self.t0 = time.time()
         self._tlmod = None
         for prefix in ("TL_messages_", "TL_channels_", "TL_contacts_", "TL_account_"):
@@ -79,7 +80,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.20 active")
+        self.logger.info("rafz_limit_checker 1.0.21 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -172,6 +173,76 @@ class RafzLimitChecker(BasePlugin):
 
     def _ts(self):
         return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _capture_extra(self, account):
+        info = {}
+        # app version / sdk
+        try:
+            from org.telegram.messenger import BuildVars
+            info["app_version"] = getattr(BuildVars, "BUILD_VERSION_STRING", None)
+        except Exception:
+            pass
+        # connection / proxy
+        try:
+            from client_utils import get_connections_manager
+            cm = get_connections_manager(account)
+            if cm is not None:
+                info["connection_manager"] = type(cm).__name__
+        except Exception:
+            pass
+        # user config more fields
+        try:
+            from client_utils import get_user_config
+            uc = get_user_config(account)
+            if uc is not None:
+                u = uc.getCurrentUser() if hasattr(uc, "getCurrentUser") else None
+                if u is not None:
+                    for a in ("restricted", "scam", "fake", "support", "access_hash", "status"):
+                        v = getattr(u, a, None)
+                        if v is not None:
+                            info["user_%s" % a] = v
+        except Exception:
+            pass
+        # messages controller stats
+        try:
+            from client_utils import get_messages_controller
+            mc = get_messages_controller(account)
+            if mc is not None:
+                for a in ("totalUnreadCount", "dialogsLoaded"):
+                    v = getattr(mc, a, None)
+                    if v is not None:
+                        info["mc_%s" % a] = v
+        except Exception:
+            pass
+        # current dialog id
+        try:
+            from client_utils import get_current_dialog_id
+            did = get_current_dialog_id()
+            if did is not None:
+                info["current_dialog_id"] = did
+        except Exception:
+            pass
+        # last fragment title
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                for a in ("chatTitle", "title"):
+                    v = getattr(frag, a, None)
+                    if v is not None:
+                        info["fragment_%s" % a] = v
+        except Exception:
+            pass
+        # storage / db path
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            ctx = getattr(ApplicationLoader, "applicationContext", None)
+            if ctx is not None:
+                info["files_dir"] = ctx.getFilesDir().getAbsolutePath()
+                info["cache_dir"] = ctx.getCacheDir().getAbsolutePath()
+        except Exception:
+            pass
+        return {k: v for k, v in info.items() if v is not None}
 
     def _capture_session_info(self):
         info = {}
@@ -319,6 +390,11 @@ class RafzLimitChecker(BasePlugin):
                 L.append("  %s: %s" % (k, v))
         else:
             L.append("  tidak tertangkap client")
+        L.append("Ekstra:")
+        for k, v in (self.extra_info or {}).items():
+            L.append("  %s: %s" % (k, v))
+        if not (self.extra_info or {}):
+            L.append("  (kosong)")
         L.append("Perangkat:")
         for k, v in (self.device_info or {}).items():
             L.append("  %s: %s" % (k, v))
@@ -370,6 +446,7 @@ class RafzLimitChecker(BasePlugin):
             "account": self.identity or None,
             "device": self.device_info or None,
             "session": self.session_info or None,
+            "extra": self.extra_info or None,
             "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
         }
         lang = (self.identity or {}).get("lang_code")
@@ -864,6 +941,7 @@ class RafzLimitChecker(BasePlugin):
     def _run(self, account, mode, activity=None):
         self.current_account = account
         self.session_info = self._capture_session_info()
+        self.extra_info = self._capture_extra(account)
         self._ensure_identity()
         detail = self._detail_text()
         prompt = self._prompt_text()
