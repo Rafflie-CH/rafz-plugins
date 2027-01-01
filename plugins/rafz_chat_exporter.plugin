@@ -6,7 +6,7 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -40,13 +40,14 @@ class RafzChatExporter(BasePlugin):
                 icon="msg_download",
                 subtext="Export chat ke JSON + buzzheavier",
             ))
-            self.add_menu_item(MenuItemData(
-                menu_type=MenuItemType.DRAWER_MENU,
-                text="Rafz Export Progress",
-                on_click=self._handle_progress_menu_click,
-                icon="msg_download",
-                subtext="Buka progress export",
-            ))
+            for mt in (MenuItemType.DRAWER_MENU, MenuItemType.CHAT_ACTION_MENU, MenuItemType.MAIN_MENU):
+                self.add_menu_item(MenuItemData(
+                    menu_type=mt,
+                    text="Rafz Export Progress",
+                    on_click=self._handle_progress_menu_click,
+                    icon="msg_download",
+                    subtext="Buka progress export",
+                ))
         except Exception as e:
             self.logger.error("menu item: %s" % e)
         for prefix in ("TL_messages_",):
@@ -186,6 +187,42 @@ class RafzChatExporter(BasePlugin):
         return self._progress_ui
 
     def _ensure_progress_ui(self, activity=None):
+        if activity is None:
+            activity = self._activity()
+        if activity is None:
+            return None
+        try:
+            from android.os import Looper
+            on_ui = (Looper.myLooper() == Looper.getMainLooper())
+        except Exception:
+            on_ui = False
+        if on_ui:
+            return self._ensure_progress_ui_impl(activity)
+        holder = {"done": False, "view": None, "exc": None}
+        def runner():
+            try:
+                holder["view"] = self._ensure_progress_ui_impl(activity)
+            except Exception as e:
+                holder["exc"] = e
+                self.logger.error("progress ui runner: %s" % e)
+            finally:
+                holder["done"] = True
+        try:
+            from android_utils import run_on_ui_thread
+            run_on_ui_thread(runner)
+        except Exception as e:
+            self.logger.error("run_on_ui_thread: %s" % e)
+            return None
+        import time
+        for _ in range(100):
+            if holder["done"]:
+                break
+            time.sleep(0.02)
+        if holder.get("exc") is not None:
+            self.logger.error("progress ui exc: %s" % holder["exc"])
+        return holder.get("view")
+
+    def _ensure_progress_ui_impl(self, activity=None):
         ui = self._progress_state()
         if activity is None:
             activity = self._activity()
@@ -260,7 +297,18 @@ class RafzChatExporter(BasePlugin):
             percent.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", 0xFF000000))
             card.addView(percent, LinearLayout.LayoutParams(-1, -2))
 
-            bar = ProgressBar(activity, None, 16842872)
+            bar = None
+            for style in (16842872, 0):
+                try:
+                    if style == 0:
+                        bar = ProgressBar(activity)
+                    else:
+                        bar = ProgressBar(activity, None, style)
+                    break
+                except Exception:
+                    bar = None
+            if bar is None:
+                bar = ProgressBar(activity)
             bar.setMax(100)
             bar.setProgress(0)
             card.addView(bar, LinearLayout.LayoutParams(-1, AndroidUtilities.dp(6)))

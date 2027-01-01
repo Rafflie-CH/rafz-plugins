@@ -6,7 +6,7 @@ __id__ = "rafz_update_checker"
 __name__ = "Rafz Update Checker"
 __description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung."
 __author__ = "@rafzbotz"
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -33,13 +33,14 @@ class RafzUpdateChecker(BasePlugin):
         self.logger.info("rafz_update_checker 1.0.1 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
-            self.add_menu_item(MenuItemData(
-                menu_type=MenuItemType.DRAWER_MENU,
-                text="Rafz Update Checker",
-                on_click=self._handle_menu_click,
-                icon="msg_download",
-                subtext="Cek update semua plugin Rafz",
-            ))
+            for mt in (MenuItemType.DRAWER_MENU, MenuItemType.CHAT_ACTION_MENU, MenuItemType.MAIN_MENU):
+                self.add_menu_item(MenuItemData(
+                    menu_type=mt,
+                    text="Rafz Update Checker",
+                    on_click=self._handle_menu_click,
+                    icon="msg_download",
+                    subtext="Cek update semua plugin Rafz",
+                ))
         except Exception as e:
             self.logger.error("menu item: %s" % e)
         self.add_on_send_message_hook()
