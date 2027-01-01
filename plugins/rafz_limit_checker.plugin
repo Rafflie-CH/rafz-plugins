@@ -1,0 +1,326 @@
+import json, os, re, time
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+
+__id__ = "rafz_limit_checker"
+__name__ = "Rafz Limit Checker"
+__description__ = "Auto-detect jenis limit Telegram, tombol detail di chat SpamBot, salin detail & salin prompt AI untuk banding."
+__author__ = "@rafzbotz"
+__version__ = "1.0.0"
+__category__ = ["tools"]
+__app_version__ = ">=12.5.1"
+__sdk_version__ = ">=1.4.5.6"
+
+OUT_DIR = "/sdcard/Download/rafzlc"
+DETAIL_FILE = os.path.join(OUT_DIR, "detail.txt")
+PROMPT_FILE = os.path.join(OUT_DIR, "prompt_ai.txt")
+SPAMBOT_IDS = {178220800}
+BTN_DATA = b"rafzlc_open"
+CMD = ".rafzlc"
+
+LIMIT_RULES = [
+    ("PEER_FLOOD", "LIMIT SPAM / MUTUAL CONTACT (limper): akun cuma bisa chat orang yang save nomor & balas incoming."),
+    ("FLOOD_WAIT_", "FLOOD WAIT: rate limit sementara (nunggu X detik), bukan spam ban."),
+    ("USER_PRIVACY_RESTRICTED", "PRIVASI TARGET: setting privasi user tujuan, bukan limit akun lu."),
+    ("CHAT_WRITE_FORBIDDEN", "BAN NULIS di grup/channel spesifik, bukan limit global."),
+    ("USER_BANNED_IN_CHANNEL", "BAN di channel spesifik."),
+    ("CHANNEL_BANNED", "BAN di channel spesifik."),
+    ("SESSION_REVOKED", "SESI DICABUT server: login ulang, beda penyakit dari spam limit."),
+    ("AUTH_KEY_UNREGISTERED", "SESI MATI: login ulang."),
+    ("ACCOUNT_DISABLED", "AKUN DISABLED: kelas terberat, butuh appeal akun bukan appeal limit."),
+    ("PHONE_NUMBER_BANNED", "NOMOR DIBANNED: nomor masuk blacklist."),
+]
+
+
+class RafzLimitChecker(BasePlugin):
+
+    def on_plugin_load(self):
+        self.errors = []
+        self.snippets = []
+        self.identity = {}
+        self.t0 = time.time()
+        self._tlmod = None
+        for prefix in ("TL_messages_", "TL_channels_", "TL_contacts_", "TL_account_"):
+            self.add_hook(prefix, match_substring=True)
+        self.add_hook("TL_updateNewMessage")
+        self.add_hook("TL_updateServiceNotification")
+        self.add_on_send_message_hook()
+        self.logger.info("rafz_limit_checker active")
+
+    # ---------- hooks ----------
+
+    def pre_request_hook(self, request_name, account, request):
+        if request_name == "TL_messages_getBotCallbackAnswer":
+            if getattr(request, "data", b"") == BTN_DATA:
+                self._open_report(account)
+                return HookResult(strategy=HookStrategy.CANCEL)
+        return HookResult()
+
+    def post_request_hook(self, request_name, account, response, error):
+        if error is not None:
+            e = str(error)
+            self.errors.append({"ts": self._ts(), "method": request_name, "error": e[:300]})
+            self.errors = self.errors[-200:]
+            lab = self._classify(e)
+            if lab:
+                self.logger.info("limit signal: %s <- %s" % (lab, request_name))
+        else:
+            self._grab_identity(request_name, response)
+        return HookResult()
+
+    def on_update_hook(self, update_name, account, update):
+        try:
+            if update_name == "TL_updateServiceNotification":
+                txt = str(getattr(update, "message", ""))
+                if re.search(r"(limit|spam|restrict|dibatasi)", txt, re.I):
+                    self.snippets.append({"ts": self._ts(), "src": "service_notice", "text": txt[:400]})
+                return HookResult()
+            msg = getattr(update, "message", None)
+            if msg is None:
+                return HookResult()
+            if self._tlmod is None:
+                self._tlmod = self._mod_of(msg)
+            text = getattr(msg, "message", "") or ""
+            uid = self._peer_uid(msg)
+            is_spambot = (uid in SPAMBOT_IDS) or (
+                not getattr(msg, "out", False) and uid is not None
+                and re.search(r"(limited|limit|dibatasi|spam|complaint|keluhan)", text, re.I))
+            if is_spambot and text:
+                self.snippets.append({"ts": self._ts(), "src": "spambot_msg", "text": text[:400]})
+                self.snippets = self.snippets[-50:]
+                mk = self._inject_button(msg)
+                if mk is not None:
+                    msg.reply_markup = mk
+                    return HookResult(strategy=HookStrategy.MODIFY, update=update)
+        except Exception as e:
+            self.logger.error("update hook: %s" % e)
+        return HookResult()
+
+    def on_send_message_hook(self, account, params):
+        try:
+            if (getattr(params, "message", "") or "").strip() == CMD:
+                self._open_report(account)
+                return HookResult(strategy=HookStrategy.CANCEL)
+        except Exception as e:
+            self.logger.error("send hook: %s" % e)
+        return HookResult()
+
+    # ---------- helpers ----------
+
+    def _ts(self):
+        return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _classify(self, err):
+        up = err.upper()
+        for code, label in LIMIT_RULES:
+            if code in up:
+                return label
+        return None
+
+    def _peer_uid(self, msg):
+        p = getattr(msg, "peer_id", None)
+        for a in ("user_id", "channel_id", "chat_id"):
+            v = getattr(p, a, None)
+            if v is not None:
+                return int(v)
+        f = getattr(msg, "from_id", None)
+        v = getattr(f, "user_id", None)
+        return int(v) if v is not None else None
+
+    def _mod_of(self, obj):
+        try:
+            return __import__(type(obj).__module__, fromlist=["*"])
+        except Exception:
+            return None
+
+    def _grab_identity(self, request_name, response):
+        if self.identity or response is None:
+            return
+        try:
+            s = str(response)
+            m = re.search(r"id=(\d{5,12})", s)
+            u = re.search(r"username='([^']+)'", s) or re.search(r"username=\"([^\"]+)\"", s)
+            if m and ("user" in request_name.lower() or "authorizations" in request_name.lower()):
+                self.identity = {"id": m.group(1), "username": u.group(1) if u else None}
+        except Exception:
+            pass
+
+    def _inject_button(self, msg):
+        m = self._tlmod
+        if m is None:
+            return None
+        try:
+            if getattr(msg, "reply_markup", None) is not None:
+                return None
+            btn = m.TL_keyboardButtonCallback(text="🔍 Rafz Limit Checker", data=BTN_DATA)
+            row = m.TL_keyboardButtonRow(buttons=[btn])
+            return m.TL_replyInlineMarkup(rows=[row])
+        except Exception as e:
+            self.logger.error("inject btn failed: %s" % e)
+            return None
+
+    # ---------- report ----------
+
+    def _diagnosis(self):
+        hits = {}
+        for e in self.errors:
+            lab = self._classify(e["error"])
+            if lab:
+                hits.setdefault(lab, []).append(e)
+        if not hits:
+            return ("BELUM ADA SIGNAL: plugin belum nangkep RPC error limit sejak install. "
+                    "Kirim satu pesan tes ke non-kontak biar error-nya ketangkap, atau limit lu "
+                    "dipasang server-side tanpa error ke client (kelas hard)."), {}
+        top = max(hits, key=lambda k: len(hits[k]))
+        return top, hits
+
+    def _detail_text(self):
+        diag, hits = self._diagnosis()
+        L = []
+        L.append("=== RAFZ LIMIT CHECKER — DETAIL AKUN ===")
+        L.append("Waktu capture: %s s/d %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), self._ts()))
+        L.append("Akun: %s" % (json.dumps(self.identity, ensure_ascii=False) if self.identity else "id/username tidak tertangkap client"))
+        if isinstance(diag, str):
+            L.append("DIAGNOSA: %s" % diag)
+        else:
+            L.append("DIAGNOSA: %s" % diag)
+            L.append("Jumlah kejadian: %d" % len(hits[diag]))
+            L.append("Contoh error mentah:")
+            for e in hits[diag][-5:]:
+                L.append("  [%s] %s -> %s" % (e["ts"], e["method"], e["error"]))
+        L.append("")
+        L.append("--- Kutipan pesan SpamBot / service notice yang tertangkap ---")
+        if self.snippets:
+            for s in self.snippets[-8:]:
+                L.append("[%s][%s] %s" % (s["ts"], s["src"], s["text"]))
+        else:
+            L.append("(belum ada)")
+        L.append("")
+        L.append("--- Semua kode error lain yang tertangkap ---")
+        seen = set()
+        for e in self.errors[-30:]:
+            code = re.sub(r"_?\d+$", "", e["error"].split("(")[-1].split(",")[0].strip()) or e["error"][:60]
+            if code not in seen:
+                seen.add(code)
+                L.append("  %s | %s" % (code, e["method"]))
+        if not seen:
+            L.append("  (kosong)")
+        L.append("")
+        L.append("File prompt AI: %s" % PROMPT_FILE)
+        return "\n".join(L)
+
+    def _prompt_text(self):
+        diag, hits = self._diagnosis()
+        evidence = {
+            "detected_limit_class": diag if not isinstance(diag, dict) else str(diag),
+            "rpc_errors_last15": self.errors[-15:],
+            "spambot_or_notice_snippets_last5": self.snippets[-5:],
+            "account": self.identity or None,
+            "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
+        }
+        return (
+            "You are writing a Telegram spam-limit appeal for @SpamBot. "
+            "Output ONLY the final appeal message text, ready to paste. No greeting to me, no explanation, "
+            "no placeholders, no quotation marks, max 120 words, casual human English. "
+            "Base it strictly on this machine-captured client evidence and do not invent facts: "
+            + json.dumps(evidence, ensure_ascii=False, default=str) +
+            " Writing rules: if outgoing-message evidence is empty or the limit predates current activity, "
+            "state that the restriction was applied at login/reactivation of a long-dormant account with an empty "
+            "outgoing log, call it an automated false positive, and request a human moderator manual review of the "
+            "outgoing log and login history plus lifting the restriction. If specific RPC error codes appear in the "
+            "evidence, cite the main one. If service-notification snippets exist, align the claim with their dates. "
+            "End with a one-line thanks."
+        )
+
+    def _open_report(self, account):
+        detail = self._detail_text()
+        prompt = self._prompt_text()
+        try:
+            os.makedirs(OUT_DIR, exist_ok=True)
+            with open(DETAIL_FILE, "w", encoding="utf-8") as f:
+                f.write(detail)
+            with open(PROMPT_FILE, "w", encoding="utf-8") as f:
+                f.write(prompt)
+        except Exception as e:
+            self.logger.error("write file failed: %s" % e)
+        copied = self._copy("rafzlc detail", detail)
+        self._copy("rafzlc prompt", prompt)
+        self._saved_messages(account, detail)
+        self._dialog(detail, copied)
+        self.logger.info("report ready: %s | %s" % (DETAIL_FILE, PROMPT_FILE))
+
+    def _context(self):
+        for a in ("context", "activity", "app_context"):
+            v = getattr(self, a, None)
+            if v is not None:
+                return v
+        try:
+            from android.app import ActivityThread
+            return ActivityThread.currentActivityThread().getApplication()
+        except Exception:
+            pass
+        try:
+            import java.lang as jl
+            at = jl.Class.forName("android.app.ActivityThread").getMethod("currentActivityThread", None).invoke(None)
+            return at.getApplication()
+        except Exception:
+            return None
+
+    def _copy(self, label, text):
+        ctx = self._context()
+        if ctx is None:
+            return False
+        try:
+            from android.content import ClipData, Context
+            cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            return True
+        except Exception as e:
+            self.logger.error("clipboard failed: %s" % e)
+            return False
+
+    def _saved_messages(self, account, detail):
+        m = self._tlmod
+        if m is None:
+            return
+        try:
+            req = m.TL_messages_sendMessage(
+                peer=m.TL_inputPeerSelf(),
+                message=detail[:4000],
+                random_id=int(time.time() * 1000) % (2 ** 62),
+            )
+            cl = self.client(account)
+            for call in (lambda: cl.request(req), lambda: cl.send(req), lambda: cl(req)):
+                try:
+                    call()
+                    return
+                except Exception:
+                    continue
+        except Exception as e:
+            self.logger.error("saved-msg fallback failed: %s" % e)
+
+    def _dialog(self, detail, copied):
+        ctx = self._context()
+        if ctx is None:
+            return
+        try:
+            from android.app import AlertDialog
+            from android.os import Handler, Looper
+
+            def show():
+                b = AlertDialog.Builder(ctx)
+                b.setTitle("Rafz Limit Checker")
+                b.setMessage(detail[:3500])
+                b.setPositiveButton("Salin Detail", None)
+                b.setNeutralButton("Salin Prompt", None)
+                b.setNegativeButton("Tutup", None)
+                d = b.create()
+                d.show()
+                d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                    lambda v: self._copy("rafzlc detail", detail))
+                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
+                    lambda v: self._copy("rafzlc prompt", self._prompt_text()))
+
+            Handler(Looper.getMainLooper()).post(show)
+        except Exception as e:
+            self.logger.error("dialog failed (file tetap tersedia): %s" % e)
