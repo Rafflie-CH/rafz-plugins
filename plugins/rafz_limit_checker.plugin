@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org."
 __author__ = "@rafzbotz"
-__version__ = "1.0.23"
+__version__ = "1.0.24"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -172,7 +172,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.23 active")
+        self.logger.info("rafz_limit_checker 1.0.24 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -476,6 +476,16 @@ class RafzLimitChecker(BasePlugin):
         return ("frozen" in blob or "freeze" in blob or "beku" in blob or
                 "deactivat" in blob)
 
+    def _evidence_ready(self):
+        has_err = bool(self.errors)
+        has_out = bool(self.outgoing_log)
+        has_snip = bool(self.snippets)
+        if self._is_freeze():
+            # frozen accounts cannot send messages; errors/snippets are enough
+            return has_err or has_snip
+        # normal limit: need at least captured errors AND (outgoing or spambot notice)
+        return has_err and (has_out or has_snip)
+
     def _peer_uid(self, msg):
         p = getattr(msg, "peer_id", None)
         for a in ("user_id", "channel_id", "chat_id"):
@@ -621,10 +631,16 @@ class RafzLimitChecker(BasePlugin):
     def _detail_text(self):
         diag, hits = self._diagnosis()
         freeze = self._is_freeze()
+        ready = self._evidence_ready()
         L = ["=== RAFZ LIMIT CHECKER — LOG AKUN ===",
              "Capture: %s s/d %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), self._ts()),
              "Akun index (hook): %s" % (self.current_account if self.current_account is not None else "n/a"),
-             "Freeze terdeteksi: %s" % ("YA" if freeze else "TIDAK")]
+             "Freeze terdeteksi: %s" % ("YA" if freeze else "TIDAK"),
+             "Kelengkapan data: errors=%d outgoing=%d spambot/notice=%d" % (
+                 len(self.errors), len(self.outgoing_log), len(self.snippets))]
+        if not ready:
+            L.append("STATUS: DATA BELUM LENGKAP. Chat dulu (ke non-kontak, di grup/channel, atau buat channel) sampai error tertangkap,")
+            L.append("        lalu buka lagi Rafz Limit Checker. Tombol Salin Prompt AI disembunyikan sampai data lengkap.")
         L.append("Akun:")
         if self.identity:
             for k, v in self.identity.items():
@@ -913,7 +929,7 @@ class RafzLimitChecker(BasePlugin):
                                                  ViewGroup.WRAP_CONTENT))
         return scroll
 
-    def _show_dialog(self, activity, detail, prompt):
+    def _show_dialog(self, activity, detail, prompt, ready=True):
         from ui.alert import AlertDialogBuilder
 
         def on_close(bld, which):
@@ -936,10 +952,11 @@ class RafzLimitChecker(BasePlugin):
             builder.set_message(detail)
             builder.set_negative_button("Tutup", on_close)
             builder.set_neutral_button("Salin Log", on_copy_log)
-            builder.set_positive_button("Salin Prompt AI", on_copy_prompt)
+            if ready:
+                builder.set_positive_button("Salin Prompt AI", on_copy_prompt)
             builder.set_cancelable(True)
             builder.show()
-            self.logger.info("dialog shown OK")
+            self.logger.info("dialog shown OK (ready=%s)" % ready)
         except Exception as e:
             self.logger.error("show() failed: %s" % e)
             try:
@@ -1182,7 +1199,14 @@ class RafzLimitChecker(BasePlugin):
                 f.write(prompt)
         except Exception as e:
             self.logger.error("write file failed: %s" % e)
+        ready = self._evidence_ready()
         if mode == "prompt":
+            if not ready:
+                self._toast("Data belum lengkap. Chat dulu sampai error tertangkap.")
+                self.errors = []
+                self.snippets = []
+                self.outgoing_log = []
+                return
             self._toast("Prompt disalin" if self._copy("rafzlc prompt", prompt) else "clipboard gagal")
             # reset for fresh next run
             self.errors = []
@@ -1205,8 +1229,11 @@ class RafzLimitChecker(BasePlugin):
         self._copy("rafzlc prompt", prompt)
         act = activity if self._is_activity(activity) else self._activity()
         if act is not None:
-            self._show_dialog(act, detail, prompt)
-            self._toast("Dialog dibuka. Prompt juga udah di clipboard.")
+            self._show_dialog(act, detail, prompt, ready)
+            if ready:
+                self._toast("Dialog dibuka. Prompt juga udah di clipboard.")
+            else:
+                self._toast("Dialog dibuka. Data belum lengkap, ikuti instruksi di log.")
         else:
             self._toast("Dialog gagal (Activity nggak ketemu), PROMPT udah di clipboard")
         self.logger.info("report ready mode=%s" % mode)
