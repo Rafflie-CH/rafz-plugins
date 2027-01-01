@@ -8,13 +8,13 @@
     {
       "id": "rafz_limit_checker",
       "name": "Rafz Limit Checker",
-      "description": "Deteksi jenis limit, tombol detail di chat SpamBot, generator prompt AI buat banding.",
+      "description": "Deteksi jenis limit + dialog: Salin Log / Salin Prompt / Tutup.",
       "author": "@rafzbotz",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "category": ["tools"],
-      "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_limit_checker.plugin",
-      "sha256": "424b3cb760115e7e654e0494618cc2eb73ef49742b777ccb1cf930e0322faf92",
-      "size": 14481
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@7384c0d/plugins/rafz_limit_checker.plugin",
+      "sha256": "6c0114eec9365b4b7b65ec6b64d3e76191991cdf3e8c3101e52a7632afd87d83",
+      "size": 15871
     }
   ]
 }
