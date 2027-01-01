@@ -4,25 +4,24 @@ from base_plugin import BasePlugin, HookResult, HookStrategy
 
 __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
-__description__ = "Deteksi jenis limit, tombol detail di chat SpamBot, generator prompt AI buat banding."
+__description__ = "Deteksi jenis limit + dialog tombol Salin Detail / Salin Prompt."
 __author__ = "@rafzbotz"
-__version__ = "1.0.1"
+__version__ = "1.0.3"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
 DETAIL_FILE = os.path.join(OUT_DIR, "detail.txt")
 PROMPT_FILE = os.path.join(OUT_DIR, "prompt_ai.txt")
 SPAMBOT_IDS = {178220800}
-CMD = ".rafzlc"
 
 LIMIT_RULES = [
-    ("PEER_FLOOD", "LIMIT SPAM / MUTUAL CONTACT (limper): akun cuma bisa chat orang yang save nomor & balas incoming."),
+    ("PEER_FLOOD", "LIMIT SPAM / MUTUAL CONTACT (limper): cuma bisa chat orang yang save nomor & balas incoming."),
     ("FLOOD_WAIT_", "FLOOD WAIT: rate limit sementara (nunggu X detik), bukan spam ban."),
     ("USER_PRIVACY_RESTRICTED", "PRIVASI TARGET: setting privasi user tujuan, bukan limit akun lu."),
     ("CHAT_WRITE_FORBIDDEN", "BAN NULIS di grup/channel spesifik, bukan limit global."),
     ("USER_BANNED_IN_CHANNEL", "BAN di channel spesifik."),
     ("CHANNEL_BANNED", "BAN di channel spesifik."),
-    ("SESSION_REVOKED", "SESI DICABUT server: login ulang, beda penyakit dari spam limit."),
+    ("SESSION_REVOKED", "SESI DICABUT server: login ulang, beda dari spam limit."),
     ("AUTH_KEY_UNREGISTERED", "SESI MATI: login ulang."),
     ("ACCOUNT_DISABLED", "AKUN DISABLED: kelas terberat, butuh appeal akun bukan appeal limit."),
     ("PHONE_NUMBER_BANNED", "NOMOR DIBANNED: nomor masuk blacklist."),
@@ -42,7 +41,7 @@ class RafzLimitChecker(BasePlugin):
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
         self.add_on_send_message_hook()
-        self.logger.info("rafz_limit_checker active")
+        self.logger.info("rafz_limit_checker 1.0.3 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -52,9 +51,7 @@ class RafzLimitChecker(BasePlugin):
             err_info = self._extract_error(error)
             self.errors.append({"ts": self._ts(), "method": request_name, "error": err_info})
             self.errors = self.errors[-200:]
-            lab = self._classify(err_info)
-            if lab:
-                self.logger.info("limit signal: %s <- %s" % (lab, request_name))
+            self.logger.info("captured error: %s | %s | label=%s" % (request_name, err_info, self._classify(err_info)))
         else:
             self._grab_identity(request_name, response)
         return HookResult()
@@ -85,27 +82,40 @@ class RafzLimitChecker(BasePlugin):
 
     def on_send_message_hook(self, account, params):
         try:
-            if (getattr(params, "message", "") or "").strip() == CMD:
-                self._open_report(account)
+            low = (getattr(params, "message", "") or "").strip().lower()
+            if low == ".rafzlc":
+                self._run(account, "dialog")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if low in (".rafzlc prompt", ".rafzlc p"):
+                self._run(account, "prompt")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if low in (".rafzlc detail", ".rafzlc d"):
+                self._run(account, "detail")
                 return HookResult(strategy=HookStrategy.CANCEL)
         except Exception as e:
             self.logger.error("send hook: %s" % e)
         return HookResult()
+
+    # ---------- helpers ----------
 
     def _ts(self):
         return time.strftime("%Y-%m-%d %H:%M:%S")
 
     def _extract_error(self, error):
         try:
-            code = getattr(error, "code", None)
+            code = getattr(error, "error_code", None)
+            if code is None:
+                code = getattr(error, "code", None)
             text = getattr(error, "text", None)
-            if code is not None and text is not None:
+            if text is None:
+                text = getattr(error, "errorMessage", None)
+            if code is not None or text is not None:
                 return "%s (code %s)" % (text, code)
             s = str(error)
             if "@" in s and "TL_error" in s:
-                return "TLRPC_error (Java object, fields not accessible)"
+                return "TLRPC_error_unreadable"
             return s[:200]
-        except:
+        except Exception:
             return str(error)[:200]
 
     def _classify(self, err):
@@ -150,45 +160,40 @@ class RafzLimitChecker(BasePlugin):
             if lab:
                 hits.setdefault(lab, []).append(e)
         if not hits:
-            return ("BELUM ADA SIGNAL: plugin belum nangkep RPC error limit sejak install. "
-                    "Kirim satu pesan tes ke non-kontak biar error-nya ketangkap, atau limit lu "
-                    "dipasang server-side tanpa error ke client (kelas hard)."), {}
+            return ("BELUM ADA SIGNAL: belum ada RPC error limit tertangkap. "
+                    "Kirim satu pesan tes ke non-kontak biar error-nya ketangkap."), {}
         top = max(hits, key=lambda k: len(hits[k]))
         return top, hits
 
     def _detail_text(self):
         diag, hits = self._diagnosis()
-        L = []
-        L.append("=== RAFZ LIMIT CHECKER — DETAIL AKUN ===")
-        L.append("Waktu capture: %s s/d %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), self._ts()))
-        L.append("Akun: %s" % (json.dumps(self.identity, ensure_ascii=False) if self.identity else "id/username tidak tertangkap client"))
+        L = ["=== RAFZ LIMIT CHECKER — DETAIL AKUN ===",
+             "Capture: %s s/d %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), self._ts()),
+             "Akun: %s" % (json.dumps(self.identity, ensure_ascii=False) if self.identity else "tidak tertangkap client")]
         if isinstance(diag, str):
             L.append("DIAGNOSA: %s" % diag)
         else:
             L.append("DIAGNOSA: %s" % diag)
-            L.append("Jumlah kejadian: %d" % len(hits[diag]))
-            L.append("Contoh error mentah:")
+            L.append("Kejadian: %d" % len(hits[diag]))
             for e in hits[diag][-5:]:
                 L.append("  [%s] %s -> %s" % (e["ts"], e["method"], e["error"]))
         L.append("")
-        L.append("--- Kutipan pesan SpamBot / service notice yang tertangkap ---")
+        L.append("--- Kutipan SpamBot / notice ---")
         if self.snippets:
             for s in self.snippets[-8:]:
                 L.append("[%s][%s] %s" % (s["ts"], s["src"], s["text"]))
         else:
             L.append("(belum ada)")
         L.append("")
-        L.append("--- Semua kode error lain yang tertangkap ---")
+        L.append("--- Semua error tertangkap ---")
         seen = set()
         for e in self.errors[-30:]:
-            code = e["error"][:60]
-            if code not in seen:
-                seen.add(code)
-                L.append("  %s | %s" % (code, e["method"]))
+            c = e["error"][:60]
+            if c not in seen:
+                seen.add(c)
+                L.append("  %s | %s" % (c, e["method"]))
         if not seen:
             L.append("  (kosong)")
-        L.append("")
-        L.append("File prompt AI: %s" % PROMPT_FILE)
         return "\n".join(L)
 
     def _prompt_text(self):
@@ -214,7 +219,98 @@ class RafzLimitChecker(BasePlugin):
             "End with a one-line thanks."
         )
 
-    def _open_report(self, account):
+    # ---------- context / ui ----------
+
+    def _app_context(self):
+        for a in ("context", "activity", "app_context"):
+            v = getattr(self, a, None)
+            if v is not None:
+                return v
+        try:
+            from android.app import ActivityThread
+            return ActivityThread.currentApplication().getApplicationContext()
+        except Exception:
+            return None
+
+    def _activity(self):
+        try:
+            from java.lang import Class
+            at_cls = Class.forName("android.app.ActivityThread")
+            current = at_cls.getMethod("currentActivityThread").invoke(None)
+            field = at_cls.getDeclaredField("mActivities")
+            field.setAccessible(True)
+            map_obj = field.get(current)
+            values = map_obj.values()
+            it = values.iterator()
+            best = None
+            while it.hasNext():
+                rec = it.next()
+                try:
+                    af = rec.getClass().getDeclaredField("activity")
+                    af.setAccessible(True)
+                    act = af.get(rec)
+                except Exception:
+                    continue
+                if act is None:
+                    continue
+                try:
+                    if bool(act.getClass().getMethod("isFinishing").invoke(act)):
+                        continue
+                except Exception:
+                    pass
+                best = act
+            return best
+        except Exception as e:
+            self.logger.error("activity lookup failed: %s" % e)
+            return None
+
+    def _copy(self, label, text):
+        ctx = self._app_context()
+        if ctx is None:
+            return False
+        try:
+            from android.content import ClipData, Context
+            cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            return True
+        except Exception as e:
+            self.logger.error("clipboard failed: %s" % e)
+            return False
+
+    def _toast(self, msg):
+        try:
+            from android.os import Handler, Looper
+            from android.widget import Toast
+            ctx = self._app_context()
+            if ctx is not None:
+                Handler(Looper.getMainLooper()).post(
+                    lambda: Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show())
+        except Exception as e:
+            self.logger.error("toast failed: %s" % e)
+
+    def _show_dialog(self, activity, detail, prompt):
+        from android.app import AlertDialog
+        from android.os import Handler, Looper
+        short = detail if len(detail) <= 1800 else detail[:1800] + "\n...(dipotong, pakai tombol salin buat full)"
+
+        def build():
+            b = AlertDialog.Builder(activity)
+            b.setTitle("Rafz Limit Checker")
+            b.setMessage(short)
+            b.setPositiveButton("Salin Prompt", None)
+            b.setNeutralButton("Salin Detail", None)
+            b.setNegativeButton("Tutup", None)
+            d = b.create()
+            d.show()
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                lambda v: self._toast("Prompt disalin" if self._copy("rafzlc prompt", prompt) else "gagal salin"))
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
+                lambda v: self._toast("Detail disalin" if self._copy("rafzlc detail", detail) else "gagal salin"))
+        Handler(Looper.getMainLooper()).post(build)
+
+    # ---------- entry ----------
+
+    def _run(self, account, mode):
         detail = self._detail_text()
         prompt = self._prompt_text()
         try:
@@ -225,15 +321,20 @@ class RafzLimitChecker(BasePlugin):
                 f.write(prompt)
         except Exception as e:
             self.logger.error("write file failed: %s" % e)
-        self._toast("Rafz Limit Checker: Report saved to /sdcard/Download/rafzlc/")
-        self.logger.info("report ready: %s | %s" % (DETAIL_FILE, PROMPT_FILE))
-
-    def _toast(self, msg):
-        try:
-            from android.os import Handler, Looper
-            from android.widget import Toast
-            from android.app import ActivityThread
-            ctx = ActivityThread.currentApplication().getApplicationContext()
-            Handler(Looper.getMainLooper()).post(lambda: Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show())
-        except Exception as e:
-            self.logger.error("toast failed: %s" % e)
+        if mode == "prompt":
+            self._toast("Prompt disalin" if self._copy("rafzlc prompt", prompt) else "clipboard gagal, cek file prompt_ai.txt")
+            return
+        if mode == "detail":
+            self._toast("Detail disalin" if self._copy("rafzlc detail", detail) else "clipboard gagal, cek file detail.txt")
+            return
+        act = self._activity()
+        if act is not None:
+            try:
+                self._show_dialog(act, detail, prompt)
+                self.logger.info("dialog shown")
+                return
+            except Exception as e:
+                self.logger.error("dialog failed: %s" % e)
+        self._copy("rafzlc prompt", prompt)
+        self._toast("dialog gagal, PROMPT disalin ke clipboard")
+        self.logger.info("report ready mode=dialog-fallback")
