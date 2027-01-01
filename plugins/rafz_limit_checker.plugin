@@ -614,37 +614,30 @@ class RafzLimitChecker(BasePlugin):
             "extra": self.extra_info or None,
             "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
         }
-        limit_abuse_example = (
-            "Dear Telegram Support Team,\n\n"
-            "I am writing to urgently request a review and the removal of the \"Abuse/Spam\" limitation currently placed on my Telegram account.\n\n"
-            "Recently, my account was unfortunately compromised and taken over by an unauthorized third party. During this time, the hacker used my account to send fraudulent messages and scams without my knowledge or consent.\n\n"
-            "I have now successfully recovered my account, immediately terminated all unauthorized active sessions, and enabled Two-Step Verification (2FA) to ensure this does not happen again.\n\n"
-            "I urgently need this limitation lifted because I manage public channels and need to broadcast critical information to my community immediately, which I am currently unable to do.\n\n"
-            "Here are my account details for your verification:\n"
-            "* Phone Number: [isi nomor telegram dengan +]\n"
-            "* Telegram ID: [isi id telegram]\n"
-            "* Username: [username telegram]\n"
-            "* Device Used for Recovery: [nama device lengkap]\n"
-            "* Date of Account Recovery: [tanggal bulan tahun login akun bukan tanggal bikin akun]\n\n"
-            "I assure you that my account is fully secure now and the previous violations were not committed by me. I kindly ask for your prompt assistance in restoring my account's full functionality.\n\n"
-            "Thank you for your time and understanding.\n\n"
-            "Sincerely,\nRafz"
+        # NOTE: examples are used ONLY for writing style/tone, never copied verbatim.
+        limit_abuse_style = (
+            "English casual human style: sincere, short sentences, polite but urgent, like a real person. "
+            "Structure: greeting to Telegram Support Team; state the abuse/spam limitation; explain account was "
+            "compromised by a third party who sent scams without consent; recovery done, sessions terminated, 2FA enabled; "
+            "urgent need to lift (e.g. manage public channels); account details list (phone, ID, username, device, recovery date); "
+            "assurance account is secure now; thanks. Sign off with a name.\n"
+            "Russian formal style: respectful, formal polite tone, same structure, professional wording."
         )
-        unfreeze_example = (
-            "Mt un beku telegram\n"
-            "Hello, my Telegram account was suddenly frozen and I'm not sure why. I haven't violated any terms of service, and I really need this account for my daily communication and work. Please review my account and unfreeze it, thank you.\n"
-            "How you discovered telegram:\n"
-            "I first learned about Telegram a few years ago when a close friend of mine invited me to join so we could easily chat, play games, and share files for our school and tech projects. Since then, I've been using it regularly for daily communication and communities.\n"
-            "Average daily use:\n"
-            "I mostly use Telegram daily to chat with friends, stay connected with family, and catch up on updates in a few community groups and channels. What I like the most is the smooth messaging experience and easy media sharing, and I prefer using private chats and group messaging features for daily communication."
+        unfreeze_style = (
+            "English style: short, simple, sincere. Structure: 'Mt un beku telegram' line; hello + account suddenly frozen + "
+            "not sure why + no ToS violation + need account for daily communication/work; then 'How you discovered telegram:' "
+            "paragraph (how learned about Telegram, years ago, friend invite, school/tech projects, regular use); then "
+            "'Average daily use:' paragraph (chat friends/family, community groups/channels, smooth messaging, media sharing, "
+            "private chats).\n"
+            "Russian formal style: same structure, formal polite wording."
         )
         return (
             "You are helping write Telegram account appeals. Use ONLY the captured client evidence below; "
             "do not invent facts. If a field is missing in evidence, keep a bracket placeholder like [phone number].\n\n"
             "CAPTURED EVIDENCE (JSON):\n" + json.dumps(evidence, ensure_ascii=False, default=str) + "\n\n"
-            "STYLE REFERENCES (match tone, do not copy facts):\n"
-            "Limit abuse email style (English casual human):\n" + limit_abuse_example + "\n\n"
-            "Unfreeze style (English):\n" + unfreeze_example + "\n\n"
+            "STYLE REFERENCES (match tone and structure only, do NOT copy any example text verbatim):\n"
+            "Limit abuse email style:\n" + limit_abuse_style + "\n\n"
+            "Unfreeze style:\n" + unfreeze_style + "\n\n"
             "TASK:\n"
             "1) Identify the issue from evidence: spam/abuse limit vs frozen/deactivated vs other.\n"
             "2) Generate the appeals as specified:\n\n"
