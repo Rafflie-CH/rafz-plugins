@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.13"
+__version__ = "1.0.14"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -74,7 +74,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.13 active")
+        self.logger.info("rafz_limit_checker 1.0.14 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -609,6 +609,36 @@ class RafzLimitChecker(BasePlugin):
 
         import threading
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---------- settings ----------
+
+    def create_settings(self):
+        try:
+            from ui.settings import Text
+            return [
+                Text(text="Analisis Log Limit", subtext="Buka dialog log lengkap akun", icon="msg_info",
+                     on_click=self._handle_settings_analyze),
+                Text(text="Cek Update", subtext="Cek versi terbaru plugin", icon="msg_download",
+                     on_click=self._handle_settings_update),
+            ]
+        except Exception as e:
+            self.logger.error("create_settings: %s" % e)
+            return []
+
+    def _handle_settings_analyze(self, view):
+        activity = None
+        try:
+            ctx = view.getContext() if hasattr(view, "getContext") else None
+            if self._is_activity(ctx):
+                activity = ctx
+        except Exception as e:
+            self.logger.error("settings view context: %s" % e)
+        if not self._is_activity(activity):
+            activity = self._activity()
+        self._run(0, "dialog", activity)
+
+    def _handle_settings_update(self, view):
+        self._check_update(None)
 
     # ---------- entry ----------
 
