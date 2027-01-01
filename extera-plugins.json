@@ -8,15 +8,15 @@
     {
       "id": "rafz_limit_checker",
       "name": "Rafz Limit Checker",
-      "description": "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI.",
+      "description": "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org.",
       "author": "@rafzbotz",
-      "version": "1.0.21",
+      "version": "1.0.22",
       "category": [
         "tools"
       ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@5d39dcd/plugins/rafz_limit_checker.plugin",
-      "sha256": "4731e685e51afb2ae2201c6fb12ff1f036b3a1ecc99bcb351f29fb0576e2f578",
-      "size": 41745
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@be92dce/plugins/rafz_limit_checker.plugin",
+      "sha256": "368814977d924942d7e77efe8c77f75d7f5042a91ed307a6ed412f507162d61d",
+      "size": 50664
     }
   ]
 }
