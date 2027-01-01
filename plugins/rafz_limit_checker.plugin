@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Salin Log / Salin Prompt / Tutup."
 __author__ = "@rafzbotz"
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -40,10 +40,22 @@ class RafzLimitChecker(BasePlugin):
             self.add_hook(prefix, match_substring=True)
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
-        self.add_on_send_message_hook()
-        self.logger.info("rafz_limit_checker 1.0.4 active")
+        self.logger.info("rafz_limit_checker 1.0.5 active")
 
     def pre_request_hook(self, request_name, account, request):
+        # Intercept TL_messages_sendMessage untuk command .rafzlc
+        if request_name == "TL_messages_sendMessage":
+            msg_text = getattr(request, "message", "") or ""
+            if msg_text.strip().lower() == ".rafzlc":
+                self.logger.info("command .rafzlc detected via pre_request_hook")
+                self._run(account, "dialog")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if msg_text.strip().lower() in (".rafzlc prompt", ".rafzlc p"):
+                self._run(account, "prompt")
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if msg_text.strip().lower() in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
+                self._run(account, "detail")
+                return HookResult(strategy=HookStrategy.CANCEL)
         return HookResult()
 
     def post_request_hook(self, request_name, account, response, error):
@@ -78,26 +90,6 @@ class RafzLimitChecker(BasePlugin):
                 self.snippets = self.snippets[-50:]
         except Exception as e:
             self.logger.error("update hook: %s" % e)
-        return HookResult()
-
-    def on_send_message_hook(self, account, params):
-        try:
-            raw = (getattr(params, "message", "") or "").strip()
-            if not raw.lower().startswith(".rafzlc"):
-                return HookResult()
-            low = raw.lower()
-            if low in (".rafzlc", ".rafzlc dialog"):
-                self._run(account, "dialog")
-            elif low in (".rafzlc prompt", ".rafzlc p"):
-                self._run(account, "prompt")
-            elif low in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
-                self._run(account, "detail")
-            else:
-                self._run(account, "prompt")
-                self._toast("command nggak dikenal, PROMPT disalin")
-            return HookResult(strategy=HookStrategy.CANCEL)
-        except Exception as e:
-            self.logger.error("send hook: %s" % e)
         return HookResult()
 
     # ---------- helpers ----------
@@ -241,13 +233,11 @@ class RafzLimitChecker(BasePlugin):
         return hasattr(obj, "getWindow") or hasattr(obj, "isFinishing")
 
     def _activity(self):
-        # 1) context yang dipegang BasePlugin
         for a in ("activity", "context"):
             v = getattr(self, a, None)
             if self._is_activity(v):
                 self.logger.info("activity from self.%s" % a)
                 return v
-        # 2) internal app ActivityController (jalur yang dipake plugin UI lain)
         try:
             from java.lang import Class
             cls = Class.forName("org.telegram.messenger.ActivityController")
@@ -260,7 +250,6 @@ class RafzLimitChecker(BasePlugin):
                 return act
         except Exception as e:
             self.logger.error("ActivityController lookup: %s" % e)
-        # 3) reflection mActivities
         try:
             from java.lang import Class
             at_cls = Class.forName("android.app.ActivityThread")
