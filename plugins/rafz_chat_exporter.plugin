@@ -4,9 +4,9 @@ from base_plugin import BasePlugin, HookResult, HookStrategy
 
 __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
-__description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link."
+__description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -29,7 +29,8 @@ class RafzChatExporter(BasePlugin):
 
     def on_plugin_load(self):
         self.export_state = None
-        self.logger.info("rafz_chat_exporter 1.0.1 active")
+        self._progress_ui = None
+        self.logger.info("rafz_chat_exporter 1.0.2 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
             self.add_menu_item(MenuItemData(
@@ -38,6 +39,13 @@ class RafzChatExporter(BasePlugin):
                 on_click=self._handle_menu_click,
                 icon="msg_download",
                 subtext="Export chat ke JSON + buzzheavier",
+            ))
+            self.add_menu_item(MenuItemData(
+                menu_type=MenuItemType.DRAWER_MENU,
+                text="Rafz Export Progress",
+                on_click=self._handle_progress_menu_click,
+                icon="msg_download",
+                subtext="Buka progress export",
             ))
         except Exception as e:
             self.logger.error("menu item: %s" % e)
@@ -54,9 +62,15 @@ class RafzChatExporter(BasePlugin):
     def on_send_message_hook(self, account, params):
         try:
             raw = str(getattr(params, "message", "") or "").strip()
-            if not raw.lower().startswith(".rafzexport"):
-                return HookResult()
             low = raw.lower()
+            if low.startswith(".rafzprogress") or low.startswith(".rafzexport progress") or low.startswith(".rafzexport status"):
+                self._open_progress_ui()
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if low.startswith(".rafzexport cancel"):
+                self._cancel_export()
+                return HookResult(strategy=HookStrategy.CANCEL)
+            if not low.startswith(".rafzexport"):
+                return HookResult()
             mode = "pick" if "pick" in low else "current"
             self._run(account, mode)
             return HookResult(strategy=HookStrategy.CANCEL)
@@ -155,6 +169,240 @@ class RafzChatExporter(BasePlugin):
             self.logger.error("clipboard failed: %s" % e)
             return False
 
+    # ---------- progress ui ----------
+
+    def _progress_state(self):
+        if self._progress_ui is None:
+            self._progress_ui = {
+                "view": None,
+                "activity": None,
+                "status": None,
+                "percent": None,
+                "bar": None,
+                "cancel_btn": None,
+                "hide_btn": None,
+                "created": False,
+            }
+        return self._progress_ui
+
+    def _ensure_progress_ui(self, activity=None):
+        ui = self._progress_state()
+        if activity is None:
+            activity = self._activity()
+        if activity is None:
+            return None
+        try:
+            decor = activity.getWindow().getDecorView()
+        except Exception as e:
+            self.logger.error("progress decor: %s" % e)
+            return None
+        # reuse if already attached to this decor
+        if ui.get("view") is not None:
+            try:
+                parent = ui["view"].getParent()
+                if parent is decor:
+                    return ui["view"]
+                if parent is not None:
+                    parent.removeView(ui["view"])
+            except Exception:
+                pass
+            ui["view"] = None
+        try:
+            from android.view import Gravity, View
+            from android.widget import FrameLayout, LinearLayout, TextView, ProgressBar, Button
+            from org.telegram.messenger import AndroidUtilities
+            try:
+                from org.telegram.ui import Theme
+                _Theme = Theme
+            except Exception:
+                _Theme = None
+
+            def tcolor(key, fallback):
+                if _Theme is not None:
+                    try:
+                        return _Theme.getColor(getattr(_Theme, key))
+                    except Exception:
+                        pass
+                return fallback
+
+            root = FrameLayout(activity)
+            root.setClickable(False)
+            root.setFocusable(False)
+
+            card = LinearLayout(activity)
+            card.setOrientation(LinearLayout.VERTICAL)
+            card.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(14), AndroidUtilities.dp(16), AndroidUtilities.dp(14))
+            try:
+                card.setBackgroundColor(tcolor("key_windowBackgroundWhite", 0xFFFFFFFF))
+            except Exception:
+                pass
+
+            title = TextView(activity)
+            title.setText("Rafz Chat Exporter")
+            title.setTextSize(15)
+            title.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", 0xFF000000))
+            try:
+                from android.graphics import Typeface
+                title.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD))
+            except Exception:
+                pass
+            card.addView(title, LinearLayout.LayoutParams(-1, -2))
+
+            status = TextView(activity)
+            status.setText("Menyiapkan export...")
+            status.setTextSize(12)
+            status.setTextColor(tcolor("key_windowBackgroundWhiteGrayText", 0xFF555555))
+            card.addView(status, LinearLayout.LayoutParams(-1, -2))
+
+            percent = TextView(activity)
+            percent.setText("0%")
+            percent.setTextSize(12)
+            percent.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", 0xFF000000))
+            card.addView(percent, LinearLayout.LayoutParams(-1, -2))
+
+            bar = ProgressBar(activity, None, 16842872)
+            bar.setMax(100)
+            bar.setProgress(0)
+            card.addView(bar, LinearLayout.LayoutParams(-1, AndroidUtilities.dp(6)))
+
+            row = LinearLayout(activity)
+            row.setOrientation(LinearLayout.HORIZONTAL)
+            cancel = Button(activity)
+            cancel.setText("Batal")
+            hide = Button(activity)
+            hide.setText("Tutup")
+            row.addView(cancel, LinearLayout.LayoutParams(0, -2, 1.0))
+            row.addView(hide, LinearLayout.LayoutParams(0, -2, 1.0))
+            card.addView(row, LinearLayout.LayoutParams(-1, -2))
+
+            params = FrameLayout.LayoutParams(AndroidUtilities.dp(300), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL)
+            params.topMargin = AndroidUtilities.dp(56)
+            root.addView(card, params)
+
+            decor.addView(root, FrameLayout.LayoutParams(-1, -1))
+
+            ui["view"] = root
+            ui["activity"] = activity
+            ui["status"] = status
+            ui["percent"] = percent
+            ui["bar"] = bar
+            ui["cancel_btn"] = cancel
+            ui["hide_btn"] = hide
+            ui["created"] = True
+
+            def on_cancel(v):
+                try:
+                    self._cancel_export()
+                except Exception as e:
+                    self.logger.error("progress cancel btn: %s" % e)
+            def on_hide(v):
+                try:
+                    root.setVisibility(8)
+                except Exception as e:
+                    self.logger.error("progress hide btn: %s" % e)
+            try:
+                cancel.setOnClickListener(on_cancel)
+            except Exception as e:
+                self.logger.error("cancel listener: %s" % e)
+            try:
+                hide.setOnClickListener(on_hide)
+            except Exception as e:
+                self.logger.error("hide listener: %s" % e)
+            return root
+        except Exception as e:
+            self.logger.error("ensure progress ui: %s" % e)
+            return None
+
+    def _update_progress_ui(self, percent=None, status=None, visible=True):
+        ui = self._progress_state()
+        if ui.get("view") is None:
+            self._ensure_progress_ui(self._activity())
+            ui = self._progress_state()
+        view = ui.get("view")
+        if view is None:
+            return
+        try:
+            from android_utils import run_on_ui_thread
+            from android.view import View
+
+            def upd():
+                try:
+                    if visible:
+                        view.setVisibility(0)
+                    else:
+                        view.setVisibility(8)
+                    if status is not None and ui.get("status") is not None:
+                        ui["status"].setText(str(status))
+                    if percent is not None:
+                        p = int(max(0, min(100, percent)))
+                        if ui.get("percent") is not None:
+                            ui["percent"].setText("%d%%" % p)
+                        if ui.get("bar") is not None:
+                            ui["bar"].setProgress(p)
+                except Exception as e:
+                    self.logger.error("update progress ui: %s" % e)
+            run_on_ui_thread(upd)
+        except Exception as e:
+            self.logger.error("update progress ui dispatch: %s" % e)
+
+    def _hide_progress_ui(self):
+        ui = self._progress_state()
+        view = ui.get("view")
+        if view is None:
+            return
+        try:
+            from android_utils import run_on_ui_thread
+            from android.view import View
+            run_on_ui_thread(lambda: view.setVisibility(8))
+        except Exception as e:
+            self.logger.error("hide progress ui: %s" % e)
+
+    def _open_progress_ui(self):
+        st = self.export_state
+        if not st or not st.get("active"):
+            self._toast("Tidak ada export yang sedang berjalan.")
+            return
+        activity = st.get("activity") or self._activity()
+        self._ensure_progress_ui(activity)
+        # compute current percent
+        total = st.get("total_count")
+        fetched = len(st.get("messages") or [])
+        if total and total > 0:
+            pct = min(99, int(fetched * 100 / total))
+        else:
+            pct = min(95, int((st.get("batch") or 0) * 100 / (st.get("max_batches") or 30)))
+        status = "Mengambil pesan: %d%s (batch %d/%d)" % (
+            fetched,
+            (" / %d" % total) if total else "",
+            st.get("batch") or 0,
+            st.get("max_batches") or 30,
+        )
+        self._update_progress_ui(pct, status, visible=True)
+
+    def _cancel_export(self):
+        st = self.export_state
+        if not st or st.get("finished") or st.get("cancelled"):
+            self._toast("Tidak ada export yang bisa dibatalkan.")
+            return
+        st["cancelled"] = True
+        st["active"] = False
+        self._update_progress_ui(None, "Dibatalkan", visible=True)
+        self._toast("Export dibatalkan.")
+        try:
+            from android.os import Handler, Looper
+            Handler(Looper.getMainLooper()).postDelayed(lambda: self._hide_progress_ui(), 1500)
+        except Exception:
+            self._hide_progress_ui()
+
+    def _export_percent(self, st):
+        if st is None:
+            return 0
+        total = st.get("total_count")
+        fetched = len(st.get("messages") or [])
+        if total and total > 0:
+            return min(99, int(fetched * 100 / total))
+        return min(95, int((st.get("batch") or 0) * 100 / (st.get("max_batches") or 30)))
+
     # ---------- menu / entry ----------
 
     def _handle_menu_click(self, context):
@@ -217,6 +465,19 @@ class RafzChatExporter(BasePlugin):
             self._ask_media(did, account, activity)
             return
         self._run(account, "current", activity)
+
+    def _handle_progress_menu_click(self, context):
+        account = 0
+        if isinstance(context, dict):
+            if context.get("account") is not None:
+                account = context.get("account")
+        elif hasattr(context, "get"):
+            try:
+                if context.get("account") is not None:
+                    account = context.get("account")
+            except Exception:
+                pass
+        self._open_progress_ui()
 
     def _run(self, account, mode, activity=None):
         if activity is None:
@@ -403,6 +664,10 @@ class RafzChatExporter(BasePlugin):
             "max_batches": 30,
             "title": None,
             "finished": False,
+            "cancelled": False,
+            "active": True,
+            "total_count": None,
+            "fetched_count": 0,
         }
         st = self.export_state
         # title
@@ -415,6 +680,8 @@ class RafzChatExporter(BasePlugin):
         if not st["title"]:
             st["title"] = str(dialog_id)
         self._toast("Export dimulai: %s" % st["title"])
+        self._ensure_progress_ui(activity)
+        self._update_progress_ui(0, "Memulai export: %s" % st["title"], visible=True)
         self._fetch_next_batch()
 
     def _parse_message(self, m, mc):
@@ -518,12 +785,13 @@ class RafzChatExporter(BasePlugin):
 
     def _fetch_next_batch(self):
         st = self.export_state
-        if st is None or st.get("finished"):
+        if st is None or st.get("finished") or st.get("cancelled"):
             return
         if st["batch"] >= st["max_batches"]:
             self._finalize_export()
             return
         st["batch"] += 1
+        self._update_progress_ui(self._export_percent(st), "Mengambil pesan... batch %d/%d" % (st["batch"], st["max_batches"]), visible=True)
         dialog_id = st["dialog_id"]
         account = st["account"]
         offset_id = st["offset_id"]
@@ -546,6 +814,8 @@ class RafzChatExporter(BasePlugin):
             req.hash = 0
 
             def on_res(res, err):
+                if st.get("cancelled"):
+                    return
                 if err is not None or res is None:
                     self.logger.error("fetch err: %s" % err)
                     self._finalize_export()
@@ -554,11 +824,28 @@ class RafzChatExporter(BasePlugin):
                 if not msgs:
                     self._finalize_export()
                     return
+                if st.get("total_count") is None:
+                    tc = getattr(res, "count", None)
+                    if tc is not None:
+                        try:
+                            st["total_count"] = int(tc)
+                        except Exception:
+                            pass
                 for m in msgs:
                     parsed = self._parse_message(m, mc)
                     if (not include_media) and parsed.get("media") is not None and not (parsed.get("text") or "").strip():
                         continue
                     st["messages"].append(parsed)
+                st["fetched_count"] = len(st["messages"])
+                pct = self._export_percent(st)
+                total = st.get("total_count")
+                status = "Mengambil pesan: %d%s (batch %d/%d)" % (
+                    st["fetched_count"],
+                    (" / %d" % total) if total else "",
+                    st.get("batch") or 0,
+                    st.get("max_batches") or 30,
+                )
+                self._update_progress_ui(pct, status, visible=True)
                 last_id = getattr(msgs[-1], "id", None)
                 if last_id is None or len(msgs) < 100:
                     self._finalize_export()
@@ -575,7 +862,13 @@ class RafzChatExporter(BasePlugin):
         st = self.export_state
         if st is None or st.get("finished"):
             return
+        if st.get("cancelled"):
+            st["finished"] = True
+            st["active"] = False
+            self._hide_progress_ui()
+            return
         st["finished"] = True
+        st["active"] = False
         msgs = st["messages"]
         try:
             os.makedirs(OUT_DIR, exist_ok=True)
@@ -600,6 +893,7 @@ class RafzChatExporter(BasePlugin):
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
                 zf.write(json_path, arcname=json_name)
             self._toast("Export selesai: %d pesan. Kirim ke Saved Messages..." % len(msgs))
+            self._update_progress_ui(100, "Menyimpan file...", visible=True)
             # send zip to Saved Messages
             try:
                 from client_utils import send_document, get_user_config
@@ -617,6 +911,9 @@ class RafzChatExporter(BasePlugin):
     def _upload_buzzheavier(self, fpath, st):
         def worker():
             try:
+                if st.get("cancelled"):
+                    return
+                self._update_progress_ui(100, "Upload ke buzzheavier...", visible=True)
                 import urllib.request as ur
                 fname = os.path.basename(fpath)
                 url = "https://w.buzzheavier.com/" + urllib.parse.quote(fname)
@@ -640,6 +937,8 @@ class RafzChatExporter(BasePlugin):
                         link = "https://buzzheavier.com/" + str(did)
                 except Exception:
                     pass
+                if st.get("cancelled"):
+                    return
                 if link:
                     try:
                         from client_utils import send_text, get_user_config
@@ -653,6 +952,11 @@ class RafzChatExporter(BasePlugin):
             except Exception as e:
                 self.logger.error("buzzheavier upload: %s" % e)
                 self._toast("Upload buzzheavier gagal: %s" % e)
+            finally:
+                try:
+                    self._hide_progress_ui()
+                except Exception:
+                    pass
         threading.Thread(target=worker, daemon=True).start()
 
     # ---------- settings ----------
@@ -663,6 +967,8 @@ class RafzChatExporter(BasePlugin):
             return [
                 Text(text="Export Chat Sekarang", subtext="Export chat yang sedang dibuka", icon="msg_download",
                      on_click=self._handle_settings_export),
+                Text(text="Buka Progress Export", subtext="Lihat progress export yang berjalan", icon="msg_download",
+                     on_click=lambda v: self._open_progress_ui()),
             ]
         except Exception as e:
             self.logger.error("create_settings: %s" % e)
