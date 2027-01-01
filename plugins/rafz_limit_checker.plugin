@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.8"
+__version__ = "1.0.9"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -41,7 +41,20 @@ class RafzLimitChecker(BasePlugin):
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
         self.add_on_send_message_hook()
-        self.logger.info("rafz_limit_checker 1.0.8 active")
+        try:
+            from base_plugin import MenuItemData, MenuItemType
+            self.menu_item_id = self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.CHAT_ACTION_MENU,
+                    text="Rafz Limit Checker",
+                    on_click=self._handle_menu_click,
+                    icon="msg_info",
+                    subtext="Analisis log limit akun",
+                )
+            )
+        except Exception as e:
+            self.logger.error("menu item: %s" % e)
+        self.logger.info("rafz_limit_checker 1.0.9 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -360,9 +373,28 @@ class RafzLimitChecker(BasePlugin):
 
         Handler(Looper.getMainLooper()).post(build)
 
+    # ---------- menu ----------
+
+    def _handle_menu_click(self, context):
+        account = 0
+        fragment = None
+        activity = None
+        if isinstance(context, dict):
+            if context.get("account") is not None:
+                account = context.get("account")
+            fragment = context.get("fragment")
+        if fragment is not None:
+            try:
+                activity = getattr(fragment, "getParentActivity", lambda: None)()
+            except Exception as e:
+                self.logger.error("menu fragment activity: %s" % e)
+        if not self._is_activity(activity):
+            activity = self._activity()
+        self._run(account, "dialog", activity)
+
     # ---------- entry ----------
 
-    def _run(self, account, mode):
+    def _run(self, account, mode, activity=None):
         detail = self._detail_text()
         prompt = self._prompt_text()
         try:
@@ -381,7 +413,7 @@ class RafzLimitChecker(BasePlugin):
             return
         # dialog mode: copy prompt first (safety), then try dialog
         self._copy("rafzlc prompt", prompt)
-        act = self._activity()
+        act = activity if self._is_activity(activity) else self._activity()
         if act is not None:
             self._show_dialog(act, detail, prompt)
             self._toast("Dialog dibuka. Prompt juga udah di clipboard.")
