@@ -4,16 +4,15 @@ from base_plugin import BasePlugin, HookResult, HookStrategy
 
 __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
-__description__ = "Auto-detect jenis limit Telegram, tombol detail di chat SpamBot, salin detail & salin prompt AI untuk banding."
+__description__ = "Deteksi jenis limit, tombol detail di chat SpamBot, generator prompt AI buat banding."
 __author__ = "@rafzbotz"
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
 DETAIL_FILE = os.path.join(OUT_DIR, "detail.txt")
 PROMPT_FILE = os.path.join(OUT_DIR, "prompt_ai.txt")
 SPAMBOT_IDS = {178220800}
-BTN_DATA = b"rafzlc_open"
 CMD = ".rafzlc"
 
 LIMIT_RULES = [
@@ -45,21 +44,15 @@ class RafzLimitChecker(BasePlugin):
         self.add_on_send_message_hook()
         self.logger.info("rafz_limit_checker active")
 
-    # ---------- hooks ----------
-
     def pre_request_hook(self, request_name, account, request):
-        if request_name == "TL_messages_getBotCallbackAnswer":
-            if getattr(request, "data", b"") == BTN_DATA:
-                self._open_report(account)
-                return HookResult(strategy=HookStrategy.CANCEL)
         return HookResult()
 
     def post_request_hook(self, request_name, account, response, error):
         if error is not None:
-            e = str(error)
-            self.errors.append({"ts": self._ts(), "method": request_name, "error": e[:300]})
+            err_info = self._extract_error(error)
+            self.errors.append({"ts": self._ts(), "method": request_name, "error": err_info})
             self.errors = self.errors[-200:]
-            lab = self._classify(e)
+            lab = self._classify(err_info)
             if lab:
                 self.logger.info("limit signal: %s <- %s" % (lab, request_name))
         else:
@@ -86,10 +79,6 @@ class RafzLimitChecker(BasePlugin):
             if is_spambot and text:
                 self.snippets.append({"ts": self._ts(), "src": "spambot_msg", "text": text[:400]})
                 self.snippets = self.snippets[-50:]
-                mk = self._inject_button(msg)
-                if mk is not None:
-                    msg.reply_markup = mk
-                    return HookResult(strategy=HookStrategy.MODIFY, update=update)
         except Exception as e:
             self.logger.error("update hook: %s" % e)
         return HookResult()
@@ -103,10 +92,21 @@ class RafzLimitChecker(BasePlugin):
             self.logger.error("send hook: %s" % e)
         return HookResult()
 
-    # ---------- helpers ----------
-
     def _ts(self):
         return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _extract_error(self, error):
+        try:
+            code = getattr(error, "code", None)
+            text = getattr(error, "text", None)
+            if code is not None and text is not None:
+                return "%s (code %s)" % (text, code)
+            s = str(error)
+            if "@" in s and "TL_error" in s:
+                return "TLRPC_error (Java object, fields not accessible)"
+            return s[:200]
+        except:
+            return str(error)[:200]
 
     def _classify(self, err):
         up = err.upper()
@@ -142,22 +142,6 @@ class RafzLimitChecker(BasePlugin):
                 self.identity = {"id": m.group(1), "username": u.group(1) if u else None}
         except Exception:
             pass
-
-    def _inject_button(self, msg):
-        m = self._tlmod
-        if m is None:
-            return None
-        try:
-            if getattr(msg, "reply_markup", None) is not None:
-                return None
-            btn = m.TL_keyboardButtonCallback(text="🔍 Rafz Limit Checker", data=BTN_DATA)
-            row = m.TL_keyboardButtonRow(buttons=[btn])
-            return m.TL_replyInlineMarkup(rows=[row])
-        except Exception as e:
-            self.logger.error("inject btn failed: %s" % e)
-            return None
-
-    # ---------- report ----------
 
     def _diagnosis(self):
         hits = {}
@@ -197,7 +181,7 @@ class RafzLimitChecker(BasePlugin):
         L.append("--- Semua kode error lain yang tertangkap ---")
         seen = set()
         for e in self.errors[-30:]:
-            code = re.sub(r"_?\d+$", "", e["error"].split("(")[-1].split(",")[0].strip()) or e["error"][:60]
+            code = e["error"][:60]
             if code not in seen:
                 seen.add(code)
                 L.append("  %s | %s" % (code, e["method"]))
@@ -241,84 +225,15 @@ class RafzLimitChecker(BasePlugin):
                 f.write(prompt)
         except Exception as e:
             self.logger.error("write file failed: %s" % e)
-        copied = self._copy("rafzlc detail", detail)
-        self._copy("rafzlc prompt", prompt)
-        self._saved_messages(account, detail)
-        self._dialog(detail, copied)
+        self._toast("Rafz Limit Checker: Report saved to /sdcard/Download/rafzlc/")
         self.logger.info("report ready: %s | %s" % (DETAIL_FILE, PROMPT_FILE))
 
-    def _context(self):
-        for a in ("context", "activity", "app_context"):
-            v = getattr(self, a, None)
-            if v is not None:
-                return v
+    def _toast(self, msg):
         try:
-            from android.app import ActivityThread
-            return ActivityThread.currentActivityThread().getApplication()
-        except Exception:
-            pass
-        try:
-            import java.lang as jl
-            at = jl.Class.forName("android.app.ActivityThread").getMethod("currentActivityThread", None).invoke(None)
-            return at.getApplication()
-        except Exception:
-            return None
-
-    def _copy(self, label, text):
-        ctx = self._context()
-        if ctx is None:
-            return False
-        try:
-            from android.content import ClipData, Context
-            cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE)
-            cm.setPrimaryClip(ClipData.newPlainText(label, text))
-            return True
-        except Exception as e:
-            self.logger.error("clipboard failed: %s" % e)
-            return False
-
-    def _saved_messages(self, account, detail):
-        m = self._tlmod
-        if m is None:
-            return
-        try:
-            req = m.TL_messages_sendMessage(
-                peer=m.TL_inputPeerSelf(),
-                message=detail[:4000],
-                random_id=int(time.time() * 1000) % (2 ** 62),
-            )
-            cl = self.client(account)
-            for call in (lambda: cl.request(req), lambda: cl.send(req), lambda: cl(req)):
-                try:
-                    call()
-                    return
-                except Exception:
-                    continue
-        except Exception as e:
-            self.logger.error("saved-msg fallback failed: %s" % e)
-
-    def _dialog(self, detail, copied):
-        ctx = self._context()
-        if ctx is None:
-            return
-        try:
-            from android.app import AlertDialog
             from android.os import Handler, Looper
-
-            def show():
-                b = AlertDialog.Builder(ctx)
-                b.setTitle("Rafz Limit Checker")
-                b.setMessage(detail[:3500])
-                b.setPositiveButton("Salin Detail", None)
-                b.setNeutralButton("Salin Prompt", None)
-                b.setNegativeButton("Tutup", None)
-                d = b.create()
-                d.show()
-                d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                    lambda v: self._copy("rafzlc detail", detail))
-                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
-                    lambda v: self._copy("rafzlc prompt", self._prompt_text()))
-
-            Handler(Looper.getMainLooper()).post(show)
+            from android.widget import Toast
+            from android.app import ActivityThread
+            ctx = ActivityThread.currentApplication().getApplicationContext()
+            Handler(Looper.getMainLooper()).post(lambda: Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show())
         except Exception as e:
-            self.logger.error("dialog failed (file tetap tersedia): %s" % e)
+            self.logger.error("toast failed: %s" % e)
