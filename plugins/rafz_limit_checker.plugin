@@ -4,9 +4,9 @@ from base_plugin import BasePlugin, HookResult, HookStrategy
 
 __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
-__description__ = "Deteksi jenis limit + dialog: Salin Log / Salin Prompt / Tutup."
+__description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -41,7 +41,7 @@ class RafzLimitChecker(BasePlugin):
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
         self.add_on_send_message_hook()
-        self.logger.info("rafz_limit_checker 1.0.6 active")
+        self.logger.info("rafz_limit_checker 1.0.7 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -122,7 +122,7 @@ class RafzLimitChecker(BasePlugin):
             return str(error)[:200]
 
     def _classify(self, err):
-        up = err.upper()
+        up = str(err).upper()
         for code, label in LIMIT_RULES:
             if code in up:
                 return label
@@ -150,7 +150,7 @@ class RafzLimitChecker(BasePlugin):
         try:
             s = str(response)
             m = re.search(r"id=(\d{5,12})", s)
-            u = re.search(r"username='([^']+)'", s) or re.search(r"username=\"([^\"]+)\"", s)
+            u = re.search(r"username='([^']+)'", s) or re.search(r'username="([^"]+)"', s)
             if m and ("user" in request_name.lower() or "authorizations" in request_name.lower()):
                 self.identity = {"id": m.group(1), "username": u.group(1) if u else None}
         except Exception:
@@ -239,6 +239,15 @@ class RafzLimitChecker(BasePlugin):
         return hasattr(obj, "getWindow") or hasattr(obj, "isFinishing")
 
     def _activity(self):
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                act = getattr(frag, "getParentActivity", lambda: None)()
+                if self._is_activity(act):
+                    return act
+        except Exception as e:
+            self.logger.error("get_last_fragment lookup: %s" % e)
         for a in ("activity", "context"):
             v = getattr(self, a, None)
             if self._is_activity(v):
@@ -257,7 +266,9 @@ class RafzLimitChecker(BasePlugin):
         return None
 
     def _copy(self, label, text):
-        ctx = self._app_context()
+        ctx = self._activity()
+        if ctx is None:
+            ctx = self._app_context()
         if ctx is None:
             return False
         try:
@@ -273,35 +284,80 @@ class RafzLimitChecker(BasePlugin):
         try:
             from android.os import Handler, Looper
             from android.widget import Toast
-            ctx = self._app_context()
+            ctx = self._activity()
+            if ctx is None:
+                ctx = self._app_context()
             if ctx is not None:
                 Handler(Looper.getMainLooper()).post(
                     lambda: Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show())
         except Exception as e:
             self.logger.error("toast failed: %s" % e)
 
+    def _make_log_view(self, activity, text):
+        from android.view import ViewGroup
+        from android.widget import ScrollView, TextView
+        from org.telegram.messenger import AndroidUtilities
+        scroll = ScrollView(activity)
+        tv = TextView(activity)
+        tv.setText(text)
+        tv.setTextIsSelectable(True)
+        try:
+            tv.setTextSize(12)
+        except Exception:
+            pass
+        pad = AndroidUtilities.dp(12)
+        tv.setPadding(pad, pad, pad, pad)
+        scroll.addView(tv, ViewGroup.LayoutParams(ViewGroup.MATCH_PARENT,
+                                                 ViewGroup.WRAP_CONTENT))
+        return scroll
+
     def _show_dialog(self, activity, detail, prompt):
-        from android.app import AlertDialog
         from android.os import Handler, Looper
-        short = detail if len(detail) <= 1800 else detail[:1800] + "\n...(dipotong, pakai tombol salin buat full)"
+        from ui.alert import AlertDialogBuilder
 
         def build():
             try:
-                b = AlertDialog.Builder(activity)
-                b.setTitle("Rafz Limit Checker")
-                b.setMessage(short)
-                b.setPositiveButton("Salin Prompt", None)
-                b.setNeutralButton("Salin Log", None)
-                b.setNegativeButton("Tutup", None)
-                d = b.create()
-                d.show()
-                d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(
-                    lambda v: self._toast("Prompt disalin" if self._copy("rafzlc prompt", prompt) else "gagal salin"))
-                d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
-                    lambda v: self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "gagal salin"))
+                builder = AlertDialogBuilder(activity)
+                builder.set_title("Rafz Limit Checker")
+                view = None
+                try:
+                    view = self._make_log_view(activity, detail)
+                except Exception as e:
+                    self.logger.error("view build: %s" % e)
+                if view is not None:
+                    try:
+                        from org.telegram.messenger import AndroidUtilities
+                        builder.set_view(view, AndroidUtilities.dp(460))
+                    except Exception:
+                        builder.set_view(view)
+                else:
+                    builder.set_message(detail)
+                builder.set_negative_button("Tutup", None)
+                builder.set_neutral_button("Salin Log", None)
+                builder.set_positive_button("Salin Prompt AI", None)
+                builder.set_cancelable(True)
+                builder.show()
+                dlg = builder.get_dialog()
+                from org.telegram.ui.ActionBar import AlertDialog as TGAlertDialog
+                btn_close = dlg.getButton(TGAlertDialog.BUTTON_NEGATIVE)
+                btn_log = dlg.getButton(TGAlertDialog.BUTTON_NEUTRAL)
+                btn_prompt = dlg.getButton(TGAlertDialog.BUTTON_POSITIVE)
+                if btn_close is not None:
+                    btn_close.setOnClickListener(lambda v: dlg.dismiss())
+                if btn_log is not None:
+                    btn_log.setOnClickListener(
+                        lambda v: self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "gagal salin"))
+                if btn_prompt is not None:
+                    btn_prompt.setOnClickListener(
+                        lambda v: self._toast("Prompt disalin" if self._copy("rafzlc prompt", prompt) else "gagal salin"))
                 self.logger.info("dialog shown OK")
             except Exception as e:
                 self.logger.error("show() failed: %s" % e)
+                try:
+                    self._toast("Dialog gagal, prompt di clipboard")
+                except Exception:
+                    pass
+
         Handler(Looper.getMainLooper()).post(build)
 
     # ---------- entry ----------
@@ -323,7 +379,7 @@ class RafzLimitChecker(BasePlugin):
         if mode == "detail":
             self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "clipboard gagal")
             return
-        # dialog mode: SALIN PROMPT DULU (safety terbukti), baru coba dialog
+        # dialog mode: copy prompt first (safety), then try dialog
         self._copy("rafzlc prompt", prompt)
         act = self._activity()
         if act is not None:
