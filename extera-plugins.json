@@ -14,9 +14,9 @@
       "category": [
         "tools"
       ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@be92dce/plugins/rafz_limit_checker.plugin",
-      "sha256": "368814977d924942d7e77efe8c77f75d7f5042a91ed307a6ed412f507162d61d",
-      "size": 50664
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@f4743112300e419a248c500b3ace646c4bf09b31/plugins/rafz_limit_checker.plugin",
+      "sha256": "0869831c6507d8ce9970a32650f68aaf24c504fb483712b727b9030739655360",
+      "size": 50723
     }
   ]
 }
