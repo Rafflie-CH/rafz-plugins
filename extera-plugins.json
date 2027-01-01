@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "Rafz Plugins",
+  "description": "Personal plugin repo.",
+  "author": "@rafzbotz",
+  "homepage": "https://github.com/Rafflie-CH/rafz-plugins",
+  "plugins": [
+    {
+      "id": "rafz_limit_checker",
+      "name": "Rafz Limit Checker",
+      "description": "Auto-detect jenis limit Telegram + tombol detail di chat SpamBot + generator prompt AI untuk banding.",
+      "author": "@rafzbotz",
+      "version": "1.0.0",
+      "category": ["tools"],
+      "file": "plugins/rafz_limit_checker.plugin",
+      "sha256": "fe9ae840f7d821cca911795f23faf3479bcdec1d70c8106837438deeeb685776",
+      "size": 0
+    }
+  ]
+}
