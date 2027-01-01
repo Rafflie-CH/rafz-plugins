@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -41,7 +41,7 @@ class RafzLimitChecker(BasePlugin):
         self.add_hook("TL_updateNewMessage")
         self.add_hook("TL_updateServiceNotification")
         self.add_on_send_message_hook()
-        self.logger.info("rafz_limit_checker 1.0.7 active")
+        self.logger.info("rafz_limit_checker 1.0.8 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -82,7 +82,7 @@ class RafzLimitChecker(BasePlugin):
 
     def on_send_message_hook(self, account, params):
         try:
-            raw = (getattr(params, "message", "") or "").strip()
+            raw = str(getattr(params, "message", "") or "").strip()
             if not raw.lower().startswith(".rafzlc"):
                 return HookResult()
             low = raw.lower()
