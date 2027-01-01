@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.18"
+__version__ = "1.0.20"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -45,6 +45,11 @@ class RafzLimitChecker(BasePlugin):
         self.errors = []
         self.snippets = []
         self.identity = {}
+        self.outgoing_log = []
+        self.session_info = {}
+        self.current_account = None
+        self.session_info = self._capture_session_info()
+        self.device_info = self._capture_device_info()
         self.t0 = time.time()
         self._tlmod = None
         for prefix in ("TL_messages_", "TL_channels_", "TL_contacts_", "TL_account_"):
@@ -74,7 +79,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.18 active")
+        self.logger.info("rafz_limit_checker 1.0.20 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -82,7 +87,7 @@ class RafzLimitChecker(BasePlugin):
     def post_request_hook(self, request_name, account, response, error):
         if error is not None:
             err_info = self._extract_error(error)
-            self.errors.append({"ts": self._ts(), "method": request_name, "error": err_info})
+            self.errors.append({"ts": self._ts(), "account": account, "method": request_name, "error": err_info})
             self.errors = self.errors[-200:]
             self.logger.info("captured error: %s | %s | label=%s" % (request_name, err_info, self._classify(err_info)))
         else:
@@ -117,6 +122,35 @@ class RafzLimitChecker(BasePlugin):
         try:
             raw = str(getattr(params, "message", "") or "").strip()
             if not raw.lower().startswith(".rafzlc"):
+                # capture outgoing message metadata (for appeal evidence)
+                try:
+                    peer = getattr(params, "peer", None)
+                    if peer is None:
+                        peer = getattr(params, "peer_id", None)
+                    if peer is None:
+                        peer = getattr(params, "to_peer", None)
+                    peer_id = None
+                    if peer is not None:
+                        for a in ("user_id", "channel_id", "chat_id"):
+                            v = getattr(peer, a, None)
+                            if v is not None:
+                                peer_id = int(v)
+                                break
+                    if peer_id is None and peer is not None:
+                        try:
+                            peer_id = int(peer)
+                        except Exception:
+                            peer_id = None
+                    self.outgoing_log.append({
+                        "ts": self._ts(),
+                        "account": account,
+                        "peer_id": peer_id,
+                        "len": len(raw),
+                        "preview": raw[:120],
+                    })
+                    self.outgoing_log = self.outgoing_log[-50:]
+                except Exception as e:
+                    self.logger.error("outgoing capture: %s" % e)
                 return HookResult()
             low = raw.lower()
             if low in (".rafzlc prompt", ".rafzlc p"):
@@ -138,6 +172,62 @@ class RafzLimitChecker(BasePlugin):
 
     def _ts(self):
         return time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def _capture_session_info(self):
+        info = {}
+        try:
+            from client_utils import get_selected_account, get_hook_account, get_current_dialog_id
+            info["selected_account"] = get_selected_account()
+            info["hook_account"] = get_hook_account()
+            try:
+                info["current_dialog_id"] = get_current_dialog_id()
+            except Exception:
+                pass
+        except Exception as e:
+            self.logger.error("session info client_utils: %s" % e)
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                info["last_fragment"] = type(frag).__name__
+                info["fragment_account"] = getattr(frag, "currentAccount", None)
+        except Exception as e:
+            self.logger.error("session info fragment: %s" % e)
+        return {k: v for k, v in info.items() if v is not None}
+
+    def _capture_device_info(self):
+        info = {}
+        try:
+            from android.os import Build
+            info["manufacturer"] = getattr(Build, "MANUFACTURER", None)
+            info["model"] = getattr(Build, "MODEL", None)
+            info["device"] = getattr(Build, "DEVICE", None)
+            info["brand"] = getattr(Build, "BRAND", None)
+            info["product"] = getattr(Build, "PRODUCT", None)
+            info["android_version"] = getattr(Build.VERSION, "RELEASE", None)
+            info["sdk_int"] = getattr(Build.VERSION, "SDK_INT", None)
+        except Exception as e:
+            self.logger.error("device info build: %s" % e)
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            ctx = getattr(ApplicationLoader, "applicationContext", None)
+            if ctx is not None:
+                info["package"] = ctx.getPackageName()
+                try:
+                    pm = ctx.getPackageManager()
+                    pi = pm.getPackageInfo(ctx.getPackageName(), 0)
+                    info["app_version_name"] = getattr(pi, "versionName", None)
+                    info["app_version_code"] = getattr(pi, "versionCode", None)
+                except Exception:
+                    pass
+        except Exception as e:
+            self.logger.error("device info app: %s" % e)
+        try:
+            from org.telegram.messenger import BuildVars
+            info["telegram_build"] = getattr(BuildVars, "BUILD_VERSION_STRING", None)
+        except Exception:
+            pass
+        return {k: v for k, v in info.items() if v is not None}
 
     def _version_tuple(self, v):
         out = []
@@ -222,7 +312,21 @@ class RafzLimitChecker(BasePlugin):
         diag, hits = self._diagnosis()
         L = ["=== RAFZ LIMIT CHECKER — LOG AKUN ===",
              "Capture: %s s/d %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.t0)), self._ts()),
-             "Akun: %s" % (json.dumps(self.identity, ensure_ascii=False) if self.identity else "tidak tertangkap client")]
+             "Akun index (hook): %s" % (self.current_account if self.current_account is not None else "n/a")]
+        L.append("Akun:")
+        if self.identity:
+            for k, v in self.identity.items():
+                L.append("  %s: %s" % (k, v))
+        else:
+            L.append("  tidak tertangkap client")
+        L.append("Perangkat:")
+        for k, v in (self.device_info or {}).items():
+            L.append("  %s: %s" % (k, v))
+        L.append("Sesi:")
+        for k, v in (self.session_info or {}).items():
+            L.append("  %s: %s" % (k, v))
+        if not (self.session_info or {}):
+            L.append("  (kosong)")
         if isinstance(diag, str):
             L.append("DIAGNOSA: %s" % diag)
         else:
@@ -231,7 +335,7 @@ class RafzLimitChecker(BasePlugin):
             for e in hits[diag][-5:]:
                 L.append("  [%s] %s -> %s" % (e["ts"], e["method"], e["error"]))
         L.append("")
-        L.append("--- Semua error tertangkap ---")
+        L.append("--- Semua error tertangkap (%d) ---" % len(self.errors))
         seen = set()
         for e in self.errors[-30:]:
             c = e["error"][:60]
@@ -239,6 +343,20 @@ class RafzLimitChecker(BasePlugin):
                 seen.add(c)
                 L.append("  %s | %s" % (c, e["method"]))
         if not seen:
+            L.append("  (kosong)")
+        L.append("")
+        L.append("--- Outgoing log (%d) ---" % len(self.outgoing_log))
+        for o in self.outgoing_log[-10:]:
+            L.append("  [%s] acc=%s peer=%s len=%s: %s" % (
+                o.get("ts"), o.get("account"), o.get("peer_id"), o.get("len"),
+                (o.get("preview") or "")[:80]))
+        if not self.outgoing_log:
+            L.append("  (kosong)")
+        L.append("")
+        L.append("--- Spambot / service notice (%d) ---" % len(self.snippets))
+        for s in self.snippets[-5:]:
+            L.append("  [%s][%s] %s" % (s.get("ts"), s.get("src"), (s.get("text") or "")[:200]))
+        if not self.snippets:
             L.append("  (kosong)")
         return "\n".join(L)
 
@@ -248,13 +366,23 @@ class RafzLimitChecker(BasePlugin):
             "detected_limit_class": diag if not isinstance(diag, dict) else str(diag),
             "rpc_errors_last15": self.errors[-15:],
             "spambot_or_notice_snippets_last5": self.snippets[-5:],
+            "outgoing_log_last10": self.outgoing_log[-10:],
             "account": self.identity or None,
+            "device": self.device_info or None,
+            "session": self.session_info or None,
             "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
         }
+        lang = (self.identity or {}).get("lang_code")
+        if lang == "ru":
+            lang_instruction = ("Write in Russian, formal and polite, like a respectful user addressing "
+                                "Telegram support. Use the style of a calm, sincere appeal.")
+        else:
+            lang_instruction = ("Write in casual, natural human English, like a real person. "
+                                "Short sentences, sincere, not robotic.")
         return (
-            "You are writing a Telegram spam-limit appeal for @SpamBot. "
+            "You are writing a Telegram spam-limit appeal to send to @SpamBot. "
             "Output ONLY the final appeal message text, ready to paste. No greeting to me, no explanation, "
-            "no placeholders, no quotation marks, max 120 words, casual human English. "
+            "no placeholders, no quotation marks, max 120 words. " + lang_instruction + " "
             "Base it strictly on this machine-captured client evidence and do not invent facts: "
             + json.dumps(evidence, ensure_ascii=False, default=str) +
             " Writing rules: if outgoing-message evidence is empty or the limit predates current activity, "
@@ -666,7 +794,19 @@ class RafzLimitChecker(BasePlugin):
                         uid = getattr(u, "user_id", None)
                     username = getattr(u, "username", None)
                     if uid is not None:
-                        self.identity = {"id": str(uid), "username": username}
+                        self.identity = {
+                            "id": str(uid),
+                            "username": username,
+                            "first_name": getattr(u, "first_name", None),
+                            "last_name": getattr(u, "last_name", None),
+                            "phone": getattr(u, "phone", None),
+                            "lang_code": getattr(u, "lang_code", None),
+                            "premium": getattr(u, "premium", None),
+                            "bot": getattr(u, "bot", None),
+                            "verified": getattr(u, "verified", None),
+                        }
+                        # remove None values
+                        self.identity = {k: v for k, v in self.identity.items() if v is not None}
                         return
             except Exception as e:
                 self.logger.error("ensure_identity client_utils acc=%s: %s" % (acc, e))
@@ -682,7 +822,19 @@ class RafzLimitChecker(BasePlugin):
                         uid = getattr(u, "user_id", None)
                     username = getattr(u, "username", None)
                     if uid is not None:
-                        self.identity = {"id": str(uid), "username": username}
+                        self.identity = {
+                            "id": str(uid),
+                            "username": username,
+                            "first_name": getattr(u, "first_name", None),
+                            "last_name": getattr(u, "last_name", None),
+                            "phone": getattr(u, "phone", None),
+                            "lang_code": getattr(u, "lang_code", None),
+                            "premium": getattr(u, "premium", None),
+                            "bot": getattr(u, "bot", None),
+                            "verified": getattr(u, "verified", None),
+                        }
+                        # remove None values
+                        self.identity = {k: v for k, v in self.identity.items() if v is not None}
                         return
             except Exception as e:
                 self.logger.error("ensure_identity UserConfig acc=%s: %s" % (acc, e))
@@ -710,6 +862,8 @@ class RafzLimitChecker(BasePlugin):
             self.logger.error("ensure_identity last_fragment: %s" % e)
 
     def _run(self, account, mode, activity=None):
+        self.current_account = account
+        self.session_info = self._capture_session_info()
         self._ensure_identity()
         detail = self._detail_text()
         prompt = self._prompt_text()
