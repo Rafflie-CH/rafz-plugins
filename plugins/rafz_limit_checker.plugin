@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.14"
+__version__ = "1.0.15"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -74,7 +74,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.14 active")
+        self.logger.info("rafz_limit_checker 1.0.15 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -420,19 +420,7 @@ class RafzLimitChecker(BasePlugin):
             try:
                 builder = AlertDialogBuilder(activity)
                 builder.set_title("Rafz Limit Checker")
-                view = None
-                try:
-                    view = self._make_log_view(activity, detail)
-                except Exception as e:
-                    self.logger.error("view build: %s" % e)
-                if view is not None:
-                    try:
-                        from org.telegram.messenger import AndroidUtilities
-                        builder.set_view(view, AndroidUtilities.dp(460))
-                    except Exception:
-                        builder.set_view(view)
-                else:
-                    builder.set_message(detail)
+                builder.set_message(detail)
                 builder.set_negative_button("Tutup", None)
                 builder.set_neutral_button("Salin Log", None)
                 builder.set_positive_button("Salin Prompt AI", None)
@@ -459,7 +447,20 @@ class RafzLimitChecker(BasePlugin):
                 except Exception:
                     pass
 
-        Handler(Looper.getMainLooper()).post(build)
+        try:
+            build()
+        except Exception as e:
+            self.logger.error("direct build failed: %s" % e)
+            try:
+                from android.os import Handler, Looper
+                Handler(Looper.getMainLooper()).post(build)
+            except Exception as e2:
+                self.logger.error("post build failed: %s" % e2)
+                try:
+                    from ui.bulletin import BulletinHelper
+                    BulletinHelper.show_error("Dialog gagal: %s" % e)
+                except Exception:
+                    pass
 
     # ---------- menu ----------
 
