@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.15"
+__version__ = "1.0.16"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -74,7 +74,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.15 active")
+        self.logger.info("rafz_limit_checker 1.0.16 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -200,7 +200,8 @@ class RafzLimitChecker(BasePlugin):
             s = str(response)
             m = re.search(r"id=(\d{5,12})", s)
             u = re.search(r"username='([^']+)'", s) or re.search(r'username="([^"]+)"', s)
-            if m and ("user" in request_name.lower() or "authorizations" in request_name.lower()):
+            rn = request_name.lower()
+            if m and (u is not None or "user" in rn or "authorizations" in rn or "self" in rn):
                 self.identity = {"id": m.group(1), "username": u.group(1) if u else None}
         except Exception:
             pass
