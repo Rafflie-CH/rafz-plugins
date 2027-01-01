@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org."
 __author__ = "@rafzbotz"
-__version__ = "1.0.25"
+__version__ = "1.0.26"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -722,7 +722,17 @@ class RafzLimitChecker(BasePlugin):
             "extra": self.extra_info or None,
             "capture_window": [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.localtime(self.t0)), self._ts()],
         }
-        # NOTE: examples are used ONLY for writing style/tone, never copied verbatim.
+        # NOTE: style references describe tone/structure only. The AI must write ORIGINAL wording every time:
+        # never reuse stock phrases, never sound like a template, never repeat the same sentence across attempts.
+        # EFFECTIVENESS PRINCIPLES (apply to every appeal text):
+        # - Be specific and factual: real daily habits, real contacts, real groups/channels, real timeline.
+        # - Sound like a real human: varied sentence length, natural transitions, no marketing/corporate tone.
+        # - For HARD limits: be honest about possible triggers, show cooperation, request MANUAL review,
+        #   mention account age and normal long-term use, avoid any claim that sounds scripted.
+        # - Do NOT beg, threaten, or flatter. Do NOT claim perfection. Do NOT blame Telegram.
+        # - Do NOT invent facts; use bracket placeholders only for genuinely missing fields.
+        # - Each of the 2 backup texts must differ in angle/wording, not just a paraphrase.
+        # - Avoid cliches: "I am a loyal user", "I have never done anything wrong", "please unban me".
         normal_spam_style = (
             "English casual human style: sincere, polite, natural; short-to-medium sentences. "
             "Structure: 'Hello, I believe my account was restricted by mistake due to an automated filter.'; "
@@ -766,24 +776,39 @@ class RafzLimitChecker(BasePlugin):
             "   - SPAMBOT APPEAL to @SpamBot (one text, 2 languages):\n"
             "     * Text (English) casual human, max ~120 words, using normal spam-limit style.\n"
             "     * Text (Russian) formal polite, max ~120 words.\n"
+            "   For this case the appeal should still be specific: name the contacts/groups you normally message,\n"
+            "   state that the filter misread normal behavior, and ask for the restriction to be lifted.\n"
             "   Do NOT generate an email for this case.\n\n"
-            "B) If abuse/spam ban (USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED):\n"
+            "B) If abuse/spam ban (USER_RESTRICTED / USER_DEACTIVATED_BAN / PHONE_NUMBER_BANNED) — HARD LIMIT:\n"
+            "   Treat this as a case that needs a strong, convincing, human appeal.\n"
             "   - EMAIL APPEAL to abuse@telegram.org:\n"
-            "     * Subject (English)\n"
+            "     * Subject (English): short, specific (account + restriction), no ALL CAPS, no spammy words.\n"
             "     * Body (English) casual natural human style, sincere, short sentences, max ~250 words, using limit abuse style.\n"
             "     * Subject (Russian) formal polite.\n"
             "     * Body (Russian) formal polite, max ~250 words.\n"
             "     Include account details: phone, Telegram ID, username, device, recovery date (login date not account creation).\n"
+            "     For HARD limit, the email MUST also:\n"
+            "       - state the exact restriction seen in evidence and when it started;\n"
+            "       - explain normal use with concrete details (who you chat with, which groups, how often);\n"
+            "       - acknowledge honestly that automated filters can flag real behavior, without admitting spam;\n"
+            "       - if hijack/compromise is possible, describe what was done to secure the account (sessions ended, 2FA on);\n"
+            "       - ask for a MANUAL review and give permission to check account history;\n"
+            "       - offer to provide anything needed (ID, screenshots) and give a clear contact;\n"
+            "       - keep it factual — no drama, no threats, no repeated begging.\n"
             "   - SPAMBOT APPEAL to @SpamBot (2 backup texts), each text in 2 languages:\n"
             "     * Text #1 - English (casual human)\n"
             "     * Text #1 - Russian (formal)\n"
             "     * Text #2 - English (casual human)\n"
             "     * Text #2 - Russian (formal)\n"
-            "     Each text max 120 words, ready to paste, no placeholders except missing fields.\n\n"
+            "     Each text max 120 words, ready to paste, no placeholders except missing fields.\n"
+            "     Text #1 and Text #2 MUST use different angles: one focuses on normal use + manual review request,\n"
+            "     the other on security/hijack check + account details. Do not just reword Text #1.\n\n"
             "C) If frozen/deactivated (FROZEN* / USER_DEACTIVATED / ACCOUNT_DISABLED):\n"
             "   - UNFREEZE APPEAL to @SpamBot:\n"
             "     * English version (use unfreeze style: hello, how discovered Telegram, average daily use)\n"
             "     * Russian version (formal)\n"
+            "   Make the unfreeze text personal and concrete (real year joined, real friends/groups, real daily tasks)\n"
+            "   so it does not read like a copied template.\n"
             "   (Frozen accounts are appealed via @SpamBot, not email.)\n\n"
             "D) If flood-wait/rate-limit (FLOOD_WAIT_ / SLOWMODE / etc):\n"
             "   - No appeal text. Output a short note: wait X seconds, retry; not a ban.\n\n"
@@ -802,6 +827,9 @@ class RafzLimitChecker(BasePlugin):
             "- If Text #1 gets no result or is rejected, try Text #2, then retry Text #1 again later.\n"
             "- Check for a reply every 1 hour; do not spam repeated messages.\n"
             "- If still blocked after 24h, repeat with the other language version.\n"
+            "- HARD LIMIT TACTICS: do not send the identical text twice; change wording, add new concrete details,\n"
+            "  and wait at least 24-48h between attempts; try the other language version; keep the account quiet\n"
+            "  (no bulk messaging) while waiting.\n"
             "Wrap every final appeal text (email body, spambot text, unfreeze text) in a fenced code block "
             "(triple backticks) so it can be copied easily. Do not add commentary outside the requested sections.\n"
             "End with a one-line thanks."
