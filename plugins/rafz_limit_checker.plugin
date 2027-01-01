@@ -8,6 +8,8 @@ __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengka
 __author__ = "@rafzbotz"
 __version__ = "1.0.22"
 __category__ = ["tools"]
+__app_version__ = ">=12.5.1"
+__sdk_version__ = ">=1.4.7.2"
 
 import tempfile as _tempfile
 
