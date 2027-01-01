@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.10"
+__version__ = "1.0.11"
 __category__ = ["tools"]
 
 OUT_DIR = "/sdcard/Download/rafzlc"
@@ -52,9 +52,18 @@ class RafzLimitChecker(BasePlugin):
                     subtext="Analisis log limit akun",
                 )
             )
+            self.update_item_id = self.add_menu_item(
+                MenuItemData(
+                    menu_type=MenuItemType.CHAT_ACTION_MENU,
+                    text="Cek Update Rafz",
+                    on_click=self._handle_update_click,
+                    icon="msg_download",
+                    subtext="Cek versi terbaru plugin",
+                )
+            )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.10 active")
+        self.logger.info("rafz_limit_checker 1.0.11 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -103,6 +112,8 @@ class RafzLimitChecker(BasePlugin):
                 mode = "prompt"
             elif low in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
                 mode = "detail"
+            elif low in (".rafzlc update", ".rafzlc u"):
+                mode = "update"
             else:
                 mode = "dialog"
             self.logger.info("command matched mode=%s" % mode)
@@ -382,6 +393,9 @@ class RafzLimitChecker(BasePlugin):
 
     # ---------- menu ----------
 
+    def _handle_update_click(self, context):
+        self._check_update(context)
+
     def _handle_menu_click(self, context):
         account = 0
         fragment = None
@@ -407,6 +421,92 @@ class RafzLimitChecker(BasePlugin):
             activity = self._activity()
         self._run(account, "dialog", activity)
 
+    # ---------- update ----------
+
+    def _check_update(self, context=None):
+        self._toast("Cek update...")
+
+        def worker():
+            try:
+                import json as _json
+                import urllib.request as _urllib
+                import hashlib as _hashlib
+                reg_url = "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/extera-plugins.json"
+                with _urllib.urlopen(reg_url, timeout=15) as resp:
+                    data = _json.loads(resp.read().decode("utf-8"))
+                plug = None
+                for p in data.get("plugins", []):
+                    if p.get("id") == __id__:
+                        plug = p
+                        break
+                if not plug:
+                    self._toast("Plugin tidak ditemukan di registry")
+                    return
+                remote_version = plug.get("version")
+                file_url = plug.get("file")
+                if remote_version == __version__:
+                    self._toast("Sudah versi terbaru (%s)" % remote_version)
+                    try:
+                        from com.exteragram.messenger.plugins import PluginsController
+                        PluginsController.getInstance().notifyPluginsChanged()
+                    except Exception:
+                        pass
+                    return
+                self._toast("Versi terbaru: %s (sekarang %s)" % (remote_version, __version__))
+                if not file_url:
+                    self._toast("URL update tidak ada")
+                    return
+                os.makedirs(OUT_DIR, exist_ok=True)
+                dest = os.path.join(OUT_DIR, "rafz_limit_checker_latest.plugin")
+                with _urllib.urlopen(file_url, timeout=30) as resp:
+                    payload = resp.read()
+                with open(dest, "wb") as f:
+                    f.write(payload)
+                expected = plug.get("sha256")
+                if expected:
+                    actual = _hashlib.sha256(payload).hexdigest()
+                    if actual != expected:
+                        self._toast("Checksum update tidak cocok")
+                        return
+                fragment = None
+                if isinstance(context, dict):
+                    fragment = context.get("fragment")
+                if fragment is None:
+                    try:
+                        from client_utils import get_last_fragment
+                        fragment = get_last_fragment()
+                    except Exception:
+                        fragment = None
+                if fragment is None:
+                    try:
+                        from org.telegram.ui import LaunchActivity
+                        fragment = LaunchActivity.getSafeLastFragment()
+                    except Exception:
+                        fragment = None
+
+                def show_installer():
+                    try:
+                        from com.exteragram.messenger.plugins import PluginsController
+                        if fragment is None:
+                            self._toast("Fragment tidak ditemukan")
+                            return
+                        PluginsController.getInstance().showInstallDialog(fragment, dest, False)
+                        self._toast("Dialog install update dibuka")
+                    except Exception as e:
+                        self.logger.error("showInstallDialog: %s" % e)
+                        self._toast("Gagal buka installer: %s" % e)
+                try:
+                    from android.os import Handler, Looper
+                    Handler(Looper.getMainLooper()).post(show_installer)
+                except Exception:
+                    show_installer()
+            except Exception as e:
+                self.logger.error("update check: %s" % e)
+                self._toast("Gagal cek update: %s" % e)
+
+        import threading
+        threading.Thread(target=worker, daemon=True).start()
+
     # ---------- entry ----------
 
     def _run(self, account, mode, activity=None):
@@ -425,6 +525,9 @@ class RafzLimitChecker(BasePlugin):
             return
         if mode == "detail":
             self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "clipboard gagal")
+            return
+        if mode == "update":
+            self._check_update(None)
             return
         # dialog mode: copy prompt first (safety), then try dialog
         self._copy("rafzlc prompt", prompt)
