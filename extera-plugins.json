@@ -10,7 +10,7 @@
       "name": "Rafz Limit Checker",
       "description": "Deteksi jenis limit, tombol detail di chat SpamBot, generator prompt AI buat banding.",
       "author": "@rafzbotz",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": ["tools"],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_limit_checker.plugin",
       "sha256": "a94f0332dccc9aa6e0ceb8913d245e71357ec934902757a60fcc06a8270e7d06",
