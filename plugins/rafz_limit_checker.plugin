@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit + dialog: Tutup / Salin Log / Salin Prompt AI."
 __author__ = "@rafzbotz"
-__version__ = "1.0.16"
+__version__ = "1.0.18"
 __category__ = ["tools"]
 
 import tempfile as _tempfile
@@ -74,7 +74,7 @@ class RafzLimitChecker(BasePlugin):
             )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.16 active")
+        self.logger.info("rafz_limit_checker 1.0.18 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -644,7 +644,73 @@ class RafzLimitChecker(BasePlugin):
 
     # ---------- entry ----------
 
+    def _ensure_identity(self):
+        if self.identity:
+            return
+        accounts = []
+        try:
+            from client_utils import get_selected_account
+            accounts.append(get_selected_account())
+        except Exception:
+            pass
+        accounts.append(0)
+        # try client_utils helpers
+        for acc in accounts:
+            try:
+                from client_utils import get_user_config
+                uc = get_user_config(acc)
+                u = uc.getCurrentUser() if hasattr(uc, "getCurrentUser") else None
+                if u is not None:
+                    uid = getattr(u, "id", None)
+                    if uid is None:
+                        uid = getattr(u, "user_id", None)
+                    username = getattr(u, "username", None)
+                    if uid is not None:
+                        self.identity = {"id": str(uid), "username": username}
+                        return
+            except Exception as e:
+                self.logger.error("ensure_identity client_utils acc=%s: %s" % (acc, e))
+        # fallback: org.telegram.messenger.UserConfig
+        for acc in accounts:
+            try:
+                from org.telegram.messenger import UserConfig
+                uc = UserConfig.getInstance(acc)
+                u = uc.getCurrentUser() if hasattr(uc, "getCurrentUser") else None
+                if u is not None:
+                    uid = getattr(u, "id", None)
+                    if uid is None:
+                        uid = getattr(u, "user_id", None)
+                    username = getattr(u, "username", None)
+                    if uid is not None:
+                        self.identity = {"id": str(uid), "username": username}
+                        return
+            except Exception as e:
+                self.logger.error("ensure_identity UserConfig acc=%s: %s" % (acc, e))
+        # fallback: last fragment currentAccount
+        try:
+            from client_utils import get_last_fragment
+            frag = get_last_fragment()
+            if frag is not None:
+                acc = getattr(frag, "currentAccount", None)
+                self.logger.info("currentAccount=%s" % acc)
+                if acc is not None:
+                    try:
+                        from client_utils import get_user_config
+                        uc = get_user_config(acc)
+                        u = uc.getCurrentUser() if hasattr(uc, "getCurrentUser") else None
+                        if u is not None:
+                            uid = getattr(u, "id", None)
+                            username = getattr(u, "username", None)
+                            if uid is not None:
+                                self.identity = {"id": str(uid), "username": username}
+                                return
+                    except Exception as e:
+                        self.logger.error("ensure_identity frag: %s" % e)
+        except Exception as e:
+            self.logger.error("ensure_identity last_fragment: %s" % e)
+
     def _run(self, account, mode, activity=None):
+        self._ensure_identity()
         detail = self._detail_text()
         prompt = self._prompt_text()
         try:
