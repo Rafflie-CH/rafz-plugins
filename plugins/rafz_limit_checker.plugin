@@ -6,7 +6,7 @@ __id__ = "rafz_limit_checker"
 __name__ = "Rafz Limit Checker"
 __description__ = "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org."
 __author__ = "@rafzbotz"
-__version__ = "1.0.26"
+__version__ = "1.0.27"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -161,18 +161,9 @@ class RafzLimitChecker(BasePlugin):
                     subtext="Analisis log limit akun",
                 )
             )
-            self.update_item_id = self.add_menu_item(
-                MenuItemData(
-                    menu_type=MenuItemType.CHAT_ACTION_MENU,
-                    text="Cek Update Rafz",
-                    on_click=self._handle_update_click,
-                    icon="msg_download",
-                    subtext="Cek versi terbaru plugin",
-                )
-            )
         except Exception as e:
             self.logger.error("menu item: %s" % e)
-        self.logger.info("rafz_limit_checker 1.0.25 active")
+        self.logger.info("rafz_limit_checker 1.0.27 active")
 
     def pre_request_hook(self, request_name, account, request):
         return HookResult()
@@ -260,8 +251,6 @@ class RafzLimitChecker(BasePlugin):
                 mode = "prompt"
             elif low in (".rafzlc detail", ".rafzlc d", ".rafzlc file", ".rafzlc f"):
                 mode = "detail"
-            elif low in (".rafzlc update", ".rafzlc u"):
-                mode = "update"
             else:
                 mode = "dialog"
             self.logger.info("command matched mode=%s" % mode)
@@ -432,20 +421,6 @@ class RafzLimitChecker(BasePlugin):
         except Exception:
             pass
         return {k: v for k, v in info.items() if v is not None}
-
-    def _version_tuple(self, v):
-        out = []
-        for part in str(v).split("."):
-            num = ""
-            for ch in part:
-                if ch.isdigit():
-                    num += ch
-                else:
-                    break
-            out.append(int(num) if num else 0)
-        while len(out) < 3:
-            out.append(0)
-        return tuple(out)
 
     def _extract_error(self, error):
         try:
@@ -1040,9 +1015,6 @@ class RafzLimitChecker(BasePlugin):
 
     # ---------- menu ----------
 
-    def _handle_update_click(self, context):
-        self._check_update(context)
-
     def _handle_menu_click(self, context):
         account = 0
         fragment = None
@@ -1075,127 +1047,6 @@ class RafzLimitChecker(BasePlugin):
             activity = self._activity()
         self._run(account, "dialog", activity)
 
-    # ---------- update ----------
-
-    def _check_update(self, context=None):
-        self._toast("Cek update...")
-        loading = {"dlg": None}
-        act = self._activity()
-        if act is not None:
-            try:
-                from ui.alert import AlertDialogBuilder
-                from android.os import Handler, Looper
-                def show_loading():
-                    try:
-                        try:
-                            b = AlertDialogBuilder(act, AlertDialogBuilder.ALERT_TYPE_SPINNER)
-                        except Exception:
-                            b = AlertDialogBuilder(act)
-                        b.set_title("Cek Update")
-                        b.set_message("Loading...")
-                        b.set_cancelable(False)
-                        b.show()
-                        loading["dlg"] = b
-                    except Exception as e:
-                        self.logger.error("loading dialog: %s" % e)
-                Handler(Looper.getMainLooper()).post(show_loading)
-            except Exception as e:
-                self.logger.error("loading dialog setup: %s" % e)
-
-        def dismiss_loading():
-            try:
-                b = loading.get("dlg")
-                if b is not None:
-                    b.dismiss()
-            except Exception:
-                pass
-
-        def worker():
-            try:
-                import json as _json
-                import urllib.request as _urllib
-                import hashlib as _hashlib
-                reg_url = "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/extera-plugins.json"
-                with _urllib.urlopen(reg_url, timeout=15) as resp:
-                    data = _json.loads(resp.read().decode("utf-8"))
-                plug = None
-                for p in data.get("plugins", []):
-                    if p.get("id") == __id__:
-                        plug = p
-                        break
-                if not plug:
-                    self._toast("Plugin tidak ditemukan di registry")
-                    return
-                remote_version = plug.get("version")
-                file_url = plug.get("file")
-                if self._version_tuple(remote_version) <= self._version_tuple(__version__):
-                    self._toast("Sudah versi terbaru (%s)" % __version__)
-                    try:
-                        from com.exteragram.messenger.plugins import PluginsController
-                        PluginsController.getInstance().notifyPluginsChanged()
-                    except Exception:
-                        pass
-                    return
-                self._toast("Versi terbaru: %s (sekarang %s)" % (remote_version, __version__))
-                if not file_url:
-                    self._toast("URL update tidak ada")
-                    return
-                os.makedirs(OUT_DIR, exist_ok=True)
-                dest = os.path.join(OUT_DIR, "rafz_limit_checker_latest.plugin")
-                with _urllib.urlopen(file_url, timeout=30) as resp:
-                    payload = resp.read()
-                with open(dest, "wb") as f:
-                    f.write(payload)
-                expected = plug.get("sha256")
-                if expected:
-                    actual = _hashlib.sha256(payload).hexdigest()
-                    if actual != expected:
-                        self._toast("Checksum update tidak cocok")
-                        return
-                fragment = None
-                if isinstance(context, dict):
-                    fragment = context.get("fragment")
-                if fragment is None:
-                    try:
-                        from client_utils import get_last_fragment
-                        fragment = get_last_fragment()
-                    except Exception:
-                        fragment = None
-                if fragment is None:
-                    try:
-                        from org.telegram.ui import LaunchActivity
-                        fragment = LaunchActivity.getSafeLastFragment()
-                    except Exception:
-                        fragment = None
-
-                def show_installer():
-                    try:
-                        from com.exteragram.messenger.plugins import PluginsController
-                        if fragment is None:
-                            self._toast("Fragment tidak ditemukan")
-                            return
-                        PluginsController.getInstance().showInstallDialog(fragment, dest, False)
-                        self._toast("Dialog install update dibuka")
-                    except Exception as e:
-                        self.logger.error("showInstallDialog: %s" % e)
-                        self._toast("Gagal buka installer: %s" % e)
-                try:
-                    from android.os import Handler, Looper
-                    Handler(Looper.getMainLooper()).post(show_installer)
-                except Exception:
-                    show_installer()
-            except Exception as e:
-                self.logger.error("update check: %s" % e)
-                self._toast("Gagal cek update: %s" % e)
-            finally:
-                try:
-                    from android.os import Handler, Looper
-                    Handler(Looper.getMainLooper()).post(dismiss_loading)
-                except Exception:
-                    dismiss_loading()
-
-        threading.Thread(target=worker, daemon=True).start()
-
     # ---------- settings ----------
 
     def create_settings(self):
@@ -1204,8 +1055,6 @@ class RafzLimitChecker(BasePlugin):
             return [
                 Text(text="Analisis Log Limit", subtext="Buka dialog log lengkap akun", icon="msg_info",
                      on_click=self._handle_settings_analyze),
-                Text(text="Cek Update", subtext="Cek versi terbaru plugin", icon="msg_download",
-                     on_click=self._handle_settings_update),
             ]
         except Exception as e:
             self.logger.error("create_settings: %s" % e)
@@ -1222,9 +1071,6 @@ class RafzLimitChecker(BasePlugin):
         if not self._is_activity(activity):
             activity = self._activity()
         self._run(0, "dialog", activity)
-
-    def _handle_settings_update(self, view):
-        self._check_update(None)
 
     # ---------- entry ----------
 
@@ -1269,12 +1115,6 @@ class RafzLimitChecker(BasePlugin):
             return
         if mode == "detail":
             self._toast("Log disalin" if self._copy("rafzlc detail", detail) else "clipboard gagal")
-            self.errors = []
-            self.snippets = []
-            self.outgoing_log = []
-            return
-        if mode == "update":
-            self._check_update(None)
             self.errors = []
             self.snippets = []
             self.outgoing_log = []

@@ -1,48 +1,48 @@
 {
-  "schema": 1,
-  "name": "Rafz Plugins",
-  "description": "Personal plugin repo.",
-  "author": "@rafzbotz",
-  "homepage": "https://github.com/Rafflie-CH/rafz-plugins",
-  "plugins": [
-    {
-      "id": "rafz_limit_checker",
-      "name": "Rafz Limit Checker",
-      "description": "Deteksi semua jenis limit Telegram (spam/abuse/freeze/flood/privacy/session/quota) + log lengkap + prompt AI.",
-      "author": "@rafzbotz",
-      "version": "1.0.26",
-      "category": [
-        "tools"
-      ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@caa8811e2fbb797c6df11bacfa73526929193445/plugins/rafz_limit_checker.plugin",
-      "sha256": "fd62117dff9db22e371641efb0d51766f326e1d195c428f89a8b509542358b60",
-      "size": 62177
-    },
-    {
-      "id": "rafz_chat_exporter",
-      "name": "Rafz Chat Exporter",
-      "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
-      "author": "@rafzbotz",
-      "version": "1.0.1",
-      "category": [
-        "tools"
-      ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@main/plugins/rafz_chat_exporter.plugin",
-      "sha256": "7bf031f2c8765361e8eb0c81e2bc44c5c38cca18597ef525a72832d0c46342a0",
-      "size": 26881
-    },
-    {
-      "id": "rafz_update_checker",
-      "name": "Rafz Update Checker",
-      "description": "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung.",
-      "author": "@rafzbotz",
-      "version": "1.0.0",
-      "category": [
-        "tools"
-      ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@main/plugins/rafz_update_checker.plugin",
-      "sha256": "f8925ef2c8599e7ccc688a4129127d7e3fd274c907b1f4ae78927ac089021324",
-      "size": 14501
-    }
-  ]
+    "schema": 1,
+    "name": "Rafz Plugins",
+    "description": "Personal plugin repo.",
+    "author": "@rafzbotz",
+    "homepage": "https://github.com/Rafflie-CH/rafz-plugins",
+    "plugins": [
+        {
+            "id": "rafz_limit_checker",
+            "name": "Rafz Limit Checker",
+            "description": "Deteksi semua jenis limit Telegram (spam/abuse/freeze/flood/privacy/session/quota) + log lengkap + prompt AI.",
+            "author": "@rafzbotz",
+            "version": "1.0.27",
+            "category": [
+                "tools"
+            ],
+            "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_limit_checker.plugin",
+            "sha256": "fd00c9913ed587f5407011eddefc6c321548a8ea3c13916c2c161974a5a1cf28",
+            "size": 55414
+        },
+        {
+            "id": "rafz_chat_exporter",
+            "name": "Rafz Chat Exporter",
+            "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
+            "author": "@rafzbotz",
+            "version": "1.0.1",
+            "category": [
+                "tools"
+            ],
+            "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_chat_exporter.plugin",
+            "sha256": "7bf031f2c8765361e8eb0c81e2bc44c5c38cca18597ef525a72832d0c46342a0",
+            "size": 26881
+        },
+        {
+            "id": "rafz_update_checker",
+            "name": "Rafz Update Checker",
+            "description": "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung.",
+            "author": "@rafzbotz",
+            "version": "1.0.1",
+            "category": [
+                "tools"
+            ],
+            "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_update_checker.plugin",
+            "sha256": "b5db74aa83a57f599630808f8a1504bb519e34d0ec9f2c5b96e09e70b13b20ab",
+            "size": 17731
+        }
+    ]
 }

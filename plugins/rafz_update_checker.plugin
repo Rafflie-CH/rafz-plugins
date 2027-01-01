@@ -6,7 +6,7 @@ __id__ = "rafz_update_checker"
 __name__ = "Rafz Update Checker"
 __description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung."
 __author__ = "@rafzbotz"
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 __category__ = ["tools"]
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
@@ -30,7 +30,7 @@ REGISTRY_URL = "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/e
 class RafzUpdateChecker(BasePlugin):
 
     def on_plugin_load(self):
-        self.logger.info("rafz_update_checker 1.0.0 active")
+        self.logger.info("rafz_update_checker 1.0.1 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
             self.add_menu_item(MenuItemData(
@@ -145,18 +145,13 @@ class RafzUpdateChecker(BasePlugin):
         except Exception as e:
             self.logger.error("auto check: %s" % e)
 
-    def _fetch_outdated(self):
-        import urllib.request as ur
-        with ur.urlopen(REGISTRY_URL, timeout=20) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        plugins = data.get("plugins", [])
-        # installed map
+    def _installed_versions(self):
         installed = {}
+        # 1) PluginsController map
         try:
             from com.exteragram.messenger.plugins import PluginsController
             pc = PluginsController.getInstance()
             pm = pc.getPlugins()
-            # pm is a Map
             try:
                 keys = pm.keySet() if hasattr(pm, "keySet") else list(pm.keys())
             except Exception:
@@ -164,11 +159,71 @@ class RafzUpdateChecker(BasePlugin):
             for k in keys:
                 try:
                     pl = pm.get(k) if hasattr(pm, "get") else pm[k]
-                    installed[str(k)] = getattr(pl, "getVersion", lambda: None)()
+                    ver = None
+                    if hasattr(pl, "getVersion"):
+                        try:
+                            ver = pl.getVersion()
+                        except Exception:
+                            ver = None
+                    if ver is None:
+                        ver = getattr(pl, "version", None) or getattr(pl, "__version__", None)
+                    # key may be id or plugin object; try to resolve id
+                    kid = str(k)
+                    try:
+                        if hasattr(pl, "getId"):
+                            kid = str(pl.getId())
+                        elif hasattr(pl, "id"):
+                            kid = str(pl.id)
+                    except Exception:
+                        pass
+                    if ver is not None:
+                        installed[kid] = ver
                 except Exception:
                     pass
         except Exception as e:
-            self.logger.error("installed plugins: %s" % e)
+            self.logger.error("installed plugins (controller): %s" % e)
+        # 2) scan plugin files on disk
+        cand_dirs = []
+        try:
+            from org.telegram.messenger import ApplicationLoader
+            ctx = ApplicationLoader.applicationContext
+            cand_dirs.append(os.path.join(ctx.getFilesDir().getAbsolutePath(), "plugins"))
+            cand_dirs.append(os.path.join(ctx.getCacheDir().getAbsolutePath(), "plugins"))
+        except Exception:
+            pass
+        cand_dirs += [
+            "/data/data/org.telegram.messenger/files/plugins",
+            "/data/data/uz.unnarsx.ayugram/files/plugins",
+            "/sdcard/Android/data/org.telegram.messenger/files/plugins",
+            "/sdcard/Download",
+        ]
+        for d in cand_dirs:
+            if not os.path.isdir(d):
+                continue
+            try:
+                for fn in os.listdir(d):
+                    if not fn.endswith(".plugin"):
+                        continue
+                    path = os.path.join(d, fn)
+                    try:
+                        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                            txt = f.read(16384)
+                    except Exception:
+                        continue
+                    mid = re.search(r'^__id__\s*=\s*["\']([^"\']+)["\']', txt, re.M)
+                    mver = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', txt, re.M)
+                    if mid and mver:
+                        installed[mid.group(1)] = mver.group(1)
+            except Exception as e:
+                self.logger.error("scan plugins dir %s: %s" % (d, e))
+        return installed
+
+    def _fetch_outdated(self):
+        import urllib.request as ur
+        with ur.urlopen(REGISTRY_URL, timeout=20) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        plugins = data.get("plugins", [])
+        installed = self._installed_versions()
         outdated = []
         for p in plugins:
             pid = p.get("id")
@@ -308,6 +363,19 @@ class RafzUpdateChecker(BasePlugin):
                     payload = resp.read()
                 with open(dest, "wb") as f:
                     f.write(payload)
+                # verify id/version in downloaded file match registry
+                try:
+                    txt = payload.decode("utf-8", errors="ignore")
+                    mid = re.search(r'^__id__\s*=\s*["\']([^"\']+)["\']', txt, re.M)
+                    mver = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', txt, re.M)
+                    if mid and mid.group(1) != info["id"]:
+                        self._toast("ID plugin tidak cocok")
+                        return
+                    if mver and self._version_tuple(mver.group(1)) < self._version_tuple(info["remote"]):
+                        self._toast("Versi file lebih lama")
+                        return
+                except Exception as e:
+                    self.logger.error("verify downloaded: %s" % e)
                 expected = info.get("sha256")
                 if expected:
                     import hashlib
