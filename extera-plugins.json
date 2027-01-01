@@ -8,15 +8,15 @@
     {
       "id": "rafz_limit_checker",
       "name": "Rafz Limit Checker",
-      "description": "Deteksi jenis limit Telegram (spam/abuse/freeze) + log lengkap + prompt AI untuk appeal ke @SpamBot / abuse@telegram.org.",
+      "description": "Deteksi semua jenis limit Telegram (spam/abuse/freeze/flood/privacy/session/quota) + log lengkap + prompt AI.",
       "author": "@rafzbotz",
-      "version": "1.0.22",
+      "version": "1.0.23",
       "category": [
         "tools"
       ],
-      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@07bf404cfdde11b7e5dd4ebc8774448d845ca915/plugins/rafz_limit_checker.plugin",
-      "sha256": "ea4d179b226ee1bc741782adf9cfdf3de2f596c07370264f78928d891267b99a",
-      "size": 49599
+      "file": "https://cdn.jsdelivr.net/gh/Rafflie-CH/rafz-plugins@8e11ac0efe7783e4e1c8c6a82549ce463278bc36/plugins/rafz_limit_checker.plugin",
+      "sha256": "270e3f6d20cb916fcf1b87537c1354d7d1d021e156ad056bae587a9573377348",
+      "size": 55710
     }
   ]
 }
