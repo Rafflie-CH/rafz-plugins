@@ -24,13 +24,13 @@
       "name": "Rafz Chat Exporter",
       "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
       "author": "@rafzbotz",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "category": [
         "tools"
       ],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_chat_exporter.plugin",
-      "sha256": "311901eb7e11d80a068a567dd723b70130edbc9c67256201609a443e1ed5c2c3",
-      "size": 45984,
+      "sha256": "a1f92331e0a4632348f1f91dcaf3e7bd1a906ee2f06b30a462af0747fdb7d5e8",
+      "size": 47045,
       "icon": "exteraPlugins/1"
     },
     {

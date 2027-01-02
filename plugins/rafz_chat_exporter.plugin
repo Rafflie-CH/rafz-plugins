@@ -6,7 +6,7 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.6"
+__version__ = "1.0.7"
 __category__ = ["tools"]
 __icon__ = "exteraPlugins/1"
 __app_version__ = ">=12.5.1"
@@ -84,6 +84,15 @@ class RafzChatExporter(BasePlugin):
             inst = getattr(LaunchActivity, "instance", None)
             if inst is not None and hasattr(inst, "getWindow"):
                 return inst
+        except Exception:
+            pass
+        try:
+            from org.telegram.ui.Components import ForegroundDetector
+            fd = ForegroundDetector.getInstance()
+            if fd is not None:
+                act = fd.getForegroundActivity()
+                if act is not None and hasattr(act, "getWindow"):
+                    return act
         except Exception:
             pass
         try:
@@ -368,30 +377,36 @@ class RafzChatExporter(BasePlugin):
                 except Exception as e2:
                     self.logger.error("decor fallback: %s" % e2)
                     # Last resort: modal loading dialog with progress.
-                    try:
-                        from ui.alert import AlertDialogBuilder
-                        b = AlertDialogBuilder(activity, AlertDialogBuilder.ALERT_TYPE_LOADING)
-                        b.set_title("Rafz Chat Exporter")
-                        b.set_message("Menyiapkan export...")
-                        b.set_cancelable(False)
-                        def _cancel(bld, which):
-                            try:
-                                self._cancel_export()
-                            except Exception:
-                                pass
-                            try:
-                                bld.dismiss()
-                            except Exception:
-                                pass
-                        b.set_negative_button("Batal", _cancel)
-                        b.show()
-                        ui["dialog"] = b
-                        ui["error"] = None
-                        return None
-                    except Exception as e3:
-                        ui["error"] = str(e3)
-                        self.logger.error("dialog fallback: %s" % e3)
-                        return None
+                    from ui.alert import AlertDialogBuilder
+                    last_err = None
+                    for _atype_name in ("ALERT_TYPE_LOADING", "ALERT_TYPE_SPINNER"):
+                        try:
+                            _atype = getattr(AlertDialogBuilder, _atype_name, None)
+                            if _atype is None:
+                                continue
+                            b = AlertDialogBuilder(activity, _atype)
+                            b.set_title("Rafz Chat Exporter")
+                            b.set_message("Menyiapkan export...")
+                            b.set_cancelable(False)
+                            def _cancel(bld, which):
+                                try:
+                                    self._cancel_export()
+                                except Exception:
+                                    pass
+                                try:
+                                    bld.dismiss()
+                                except Exception:
+                                    pass
+                            b.set_negative_button("Batal", _cancel)
+                            b.show()
+                            ui["dialog"] = b
+                            ui["error"] = None
+                            return None
+                        except Exception as e3:
+                            last_err = e3
+                            self.logger.error("dialog fallback %s: %s" % (_atype_name, e3))
+                    ui["error"] = str(last_err) if last_err else "dialog gagal"
+                    return None
             ui["view"] = root
             ui["activity"] = activity
             ui["status"] = status
@@ -505,7 +520,11 @@ class RafzChatExporter(BasePlugin):
         v = self._ensure_progress_ui(activity)
         ui = self._progress_state()
         if v is None and ui.get("dialog") is None:
-            self._toast("Progress UI gagal tampil. Cek log plugin.")
+            err = ui.get("error")
+            msg = "Progress UI gagal tampil."
+            if err:
+                msg += " " + str(err)
+            self._toast(msg)
             return
         if ui.get("dialog") is not None and v is None:
             self._toast("Progress dialog aktif.")
@@ -831,8 +850,12 @@ class RafzChatExporter(BasePlugin):
         self._toast("Export dimulai: %s" % st["title"])
         v = self._ensure_progress_ui(activity)
         ui = self._progress_state()
+        err = ui.get("error")
         if v is None and ui.get("dialog") is None:
-            self._toast("Progress UI gagal tampil. Cek log plugin.")
+            msg = "Progress UI gagal tampil."
+            if err:
+                msg += " " + str(err)
+            self._toast(msg)
         elif ui.get("dialog") is not None:
             self._toast("Progress dialog aktif (modal).")
         else:
@@ -1009,7 +1032,7 @@ class RafzChatExporter(BasePlugin):
                 st["offset_id"] = last_id
                 self._fetch_next_batch()
 
-            send_request(req, on_res)
+            send_request(req, on_res, account=st["account"])
         except Exception as e:
             self.logger.error("fetch batch: %s" % e)
             self._finalize_export()
@@ -1026,6 +1049,7 @@ class RafzChatExporter(BasePlugin):
         st["finished"] = True
         st["active"] = False
         msgs = st["messages"]
+        self._toast("Finalize export: %d pesan" % len(msgs))
         try:
             os.makedirs(OUT_DIR, exist_ok=True)
             safe_title = re.sub(r"[^\w\-]", "_", st["title"] or "chat")[:40]
