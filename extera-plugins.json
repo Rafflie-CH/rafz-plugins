@@ -10,42 +10,42 @@
       "name": "Rafz Limit Checker",
       "description": "Deteksi semua jenis limit Telegram (spam/abuse/freeze/flood/privacy/session/quota) + log lengkap + prompt AI.",
       "author": "@rafzbotz",
-      "version": "1.0.27",
+      "version": "1.0.28",
       "category": [
         "tools"
       ],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_limit_checker.plugin",
-      "sha256": "fd00c9913ed587f5407011eddefc6c321548a8ea3c13916c2c161974a5a1cf28",
-      "size": 55414,
-      "icon": "exteraPlugins/1"
+      "sha256": "c4df5c4e01784d87110d8ae67210c1daab697bcb41ae46180b39977b35d43c95",
+      "size": 55459,
+      "icon": "rafz_plugins_by_Rafz181818bot/1"
     },
     {
       "id": "rafz_chat_exporter",
       "name": "Rafz Chat Exporter",
       "description": "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link.",
       "author": "@rafzbotz",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "category": [
         "tools"
       ],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_chat_exporter.plugin",
-      "sha256": "a1f92331e0a4632348f1f91dcaf3e7bd1a906ee2f06b30a462af0747fdb7d5e8",
-      "size": 47045,
-      "icon": "exteraPlugins/1"
+      "sha256": "4ae70ec942ea7e034e445c48f9ba11dd2092c7edefdec593ffe69ff74eaf50a8",
+      "size": 47114,
+      "icon": "rafz_plugins_by_Rafz181818bot/2"
     },
     {
       "id": "rafz_update_checker",
       "name": "Rafz Update Checker",
       "description": "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung.",
       "author": "@rafzbotz",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "category": [
         "tools"
       ],
       "file": "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/plugins/rafz_update_checker.plugin",
-      "sha256": "f7cb68066af990416b503ce1031d3391d3555002ea13c2b32bfad28ad9744ca8",
-      "size": 18432,
-      "icon": "exteraPlugins/1"
+      "sha256": "985cd34866d5342964b31fe61fa6525fa6d0f4d45c78e038c6bcdef612da1b67",
+      "size": 18472,
+      "icon": "rafz_plugins_by_Rafz181818bot/3"
     }
   ]
 }

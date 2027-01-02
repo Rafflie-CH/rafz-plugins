@@ -6,9 +6,9 @@ __id__ = "rafz_update_checker"
 __name__ = "Rafz Update Checker"
 __description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung."
 __author__ = "@rafzbotz"
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 __category__ = ["tools"]
-__icon__ = "exteraPlugins/1"
+__icon__ = "rafz_plugins_by_Rafz181818bot/3"
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
 
@@ -31,7 +31,7 @@ REGISTRY_URL = "https://raw.githubusercontent.com/Rafflie-CH/rafz-plugins/main/e
 class RafzUpdateChecker(BasePlugin):
 
     def on_plugin_load(self):
-        self.logger.info("rafz_update_checker 1.0.1 active")
+        self.logger.info("rafz_update_checker 1.0.4 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
             for mt in (MenuItemType.DRAWER_MENU, MenuItemType.CHAT_ACTION_MENU, MenuItemType.MAIN_MENU):
@@ -218,7 +218,7 @@ class RafzUpdateChecker(BasePlugin):
                 continue
             try:
                 for fn in os.listdir(d):
-                    if not fn.endswith(".plugin"):
+                    if not (fn.endswith(".plugin") or fn.endswith(".py")):
                         continue
                     path = os.path.join(d, fn)
                     try:

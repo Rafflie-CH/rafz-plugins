@@ -6,9 +6,9 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.7"
+__version__ = "1.0.8"
 __category__ = ["tools"]
-__icon__ = "exteraPlugins/1"
+__icon__ = "rafz_plugins_by_Rafz181818bot/2"
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
 
@@ -31,7 +31,7 @@ class RafzChatExporter(BasePlugin):
     def on_plugin_load(self):
         self.export_state = None
         self._progress_ui = None
-        self.logger.info("rafz_chat_exporter 1.0.2 active")
+        self.logger.info("rafz_chat_exporter 1.0.8 active")
         try:
             from base_plugin import MenuItemData, MenuItemType
             self.add_menu_item(MenuItemData(
@@ -240,7 +240,7 @@ class RafzChatExporter(BasePlugin):
         if activity is None:
             return None
         try:
-            wm = activity.getWindowManager()
+            wm = activity.getSystemService("window")
         except Exception as e:
             self.logger.error("progress windowmanager: %s" % e)
             return None
@@ -289,14 +289,14 @@ class RafzChatExporter(BasePlugin):
             card.setOrientation(LinearLayout.VERTICAL)
             card.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(14), AndroidUtilities.dp(16), AndroidUtilities.dp(14))
             try:
-                card.setBackgroundColor(tcolor("key_windowBackgroundWhite", 0xFFFFFFFF))
+                card.setBackgroundColor(tcolor("key_windowBackgroundWhite", -1))
             except Exception:
                 pass
 
             title = TextView(activity)
             title.setText("Rafz Chat Exporter")
             title.setTextSize(15)
-            title.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", 0xFF000000))
+            title.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", -16777216))
             try:
                 from android.graphics import Typeface
                 title.setTypeface(Typeface.defaultFromStyle(Typeface.BOLD))
@@ -307,13 +307,13 @@ class RafzChatExporter(BasePlugin):
             status = TextView(activity)
             status.setText("Menyiapkan export...")
             status.setTextSize(12)
-            status.setTextColor(tcolor("key_windowBackgroundWhiteGrayText", 0xFF555555))
+            status.setTextColor(tcolor("key_windowBackgroundWhiteGrayText", -11184811))
             card.addView(status, LinearLayout.LayoutParams(-1, -2))
 
             percent = TextView(activity)
             percent.setText("0%")
             percent.setTextSize(12)
-            percent.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", 0xFF000000))
+            percent.setTextColor(tcolor("key_windowBackgroundWhiteBlackText", -16777216))
             card.addView(percent, LinearLayout.LayoutParams(-1, -2))
 
             bar = None
@@ -348,21 +348,23 @@ class RafzChatExporter(BasePlugin):
 
             from android.view import WindowManager, Gravity
             try:
-                from android.view import PixelFormat
+                from android.graphics import PixelFormat
                 _fmt = PixelFormat.TRANSLUCENT
             except Exception:
                 _fmt = -3
+            try:
+                _overlay_type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            except Exception:
+                _overlay_type = 2038
             params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                _overlay_type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 _fmt,
             )
-            try:
-                params.token = activity.getWindow().getDecorView().getWindowToken()
-            except Exception as e:
-                self.logger.error("progress token: %s" % e)
+            params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
+            params.y = AndroidUtilities.dp(56)
             try:
                 wm.addView(root, params)
                 ui["window_manager"] = wm
