@@ -6,7 +6,7 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.5"
+__version__ = "1.0.6"
 __category__ = ["tools"]
 __icon__ = "exteraPlugins/1"
 __app_version__ = ">=12.5.1"
@@ -180,6 +180,7 @@ class RafzChatExporter(BasePlugin):
                 "window_manager": None,
                 "decor": None,
                 "error": None,
+                "dialog": None,
             }
         return self._progress_ui
 
@@ -366,7 +367,31 @@ class RafzChatExporter(BasePlugin):
                     ui["decor"] = decor
                 except Exception as e2:
                     self.logger.error("decor fallback: %s" % e2)
-                    raise
+                    # Last resort: modal loading dialog with progress.
+                    try:
+                        from ui.alert import AlertDialogBuilder
+                        b = AlertDialogBuilder(activity, AlertDialogBuilder.ALERT_TYPE_LOADING)
+                        b.set_title("Rafz Chat Exporter")
+                        b.set_message("Menyiapkan export...")
+                        b.set_cancelable(False)
+                        def _cancel(bld, which):
+                            try:
+                                self._cancel_export()
+                            except Exception:
+                                pass
+                            try:
+                                bld.dismiss()
+                            except Exception:
+                                pass
+                        b.set_negative_button("Batal", _cancel)
+                        b.show()
+                        ui["dialog"] = b
+                        ui["error"] = None
+                        return None
+                    except Exception as e3:
+                        ui["error"] = str(e3)
+                        self.logger.error("dialog fallback: %s" % e3)
+                        return None
             ui["view"] = root
             ui["activity"] = activity
             ui["status"] = status
@@ -405,11 +430,28 @@ class RafzChatExporter(BasePlugin):
 
     def _update_progress_ui(self, percent=None, status=None, visible=True):
         ui = self._progress_state()
-        if ui.get("view") is None:
+        if ui.get("view") is None and ui.get("dialog") is None:
             self._ensure_progress_ui(self._activity())
             ui = self._progress_state()
         view = ui.get("view")
-        if view is None:
+        dlg = ui.get("dialog")
+        if view is None and dlg is None:
+            return
+        if view is None and dlg is not None:
+            try:
+                from android_utils import run_on_ui_thread
+                def upd_dlg():
+                    try:
+                        if status is not None:
+                            dlg.set_message(str(status))
+                        if percent is not None:
+                            p = int(max(0, min(100, percent)))
+                            dlg.set_progress(p)
+                    except Exception as e:
+                        self.logger.error("update dialog: %s" % e)
+                run_on_ui_thread(upd_dlg)
+            except Exception as e:
+                self.logger.error("update dialog dispatch: %s" % e)
             return
         try:
             from android_utils import run_on_ui_thread
@@ -438,14 +480,21 @@ class RafzChatExporter(BasePlugin):
     def _hide_progress_ui(self):
         ui = self._progress_state()
         view = ui.get("view")
-        if view is None:
-            return
-        try:
-            from android_utils import run_on_ui_thread
-            from android.view import View
-            run_on_ui_thread(lambda: view.setVisibility(8))
-        except Exception as e:
-            self.logger.error("hide progress ui: %s" % e)
+        dlg = ui.get("dialog")
+        if view is not None:
+            try:
+                from android_utils import run_on_ui_thread
+                from android.view import View
+                run_on_ui_thread(lambda: view.setVisibility(8))
+            except Exception as e:
+                self.logger.error("hide progress ui: %s" % e)
+        if dlg is not None:
+            try:
+                from android_utils import run_on_ui_thread
+                run_on_ui_thread(lambda: dlg.dismiss())
+            except Exception as e:
+                self.logger.error("hide progress dialog: %s" % e)
+            ui["dialog"] = None
 
     def _open_progress_ui(self):
         st = self.export_state
@@ -454,9 +503,12 @@ class RafzChatExporter(BasePlugin):
             return
         activity = st.get("activity") or self._activity()
         v = self._ensure_progress_ui(activity)
-        if v is None:
+        ui = self._progress_state()
+        if v is None and ui.get("dialog") is None:
             self._toast("Progress UI gagal tampil. Cek log plugin.")
             return
+        if ui.get("dialog") is not None and v is None:
+            self._toast("Progress dialog aktif.")
         # compute current percent
         total = st.get("total_count")
         fetched = len(st.get("messages") or [])
@@ -778,8 +830,11 @@ class RafzChatExporter(BasePlugin):
             st["title"] = str(dialog_id)
         self._toast("Export dimulai: %s" % st["title"])
         v = self._ensure_progress_ui(activity)
-        if v is None:
+        ui = self._progress_state()
+        if v is None and ui.get("dialog") is None:
             self._toast("Progress UI gagal tampil. Cek log plugin.")
+        elif ui.get("dialog") is not None:
+            self._toast("Progress dialog aktif (modal).")
         else:
             self._toast("Progress UI aktif.")
         self._update_progress_ui(0, "Memulai export: %s" % st["title"], visible=True)

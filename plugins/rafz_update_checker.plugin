@@ -6,7 +6,7 @@ __id__ = "rafz_update_checker"
 __name__ = "Rafz Update Checker"
 __description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update terbaru, install langsung."
 __author__ = "@rafzbotz"
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 __category__ = ["tools"]
 __icon__ = "exteraPlugins/1"
 __app_version__ = ">=12.5.1"
@@ -186,6 +186,20 @@ class RafzUpdateChecker(BasePlugin):
             self.logger.error("installed plugins (controller): %s" % e)
         # 2) scan plugin files on disk
         cand_dirs = []
+        # installed plugins dir from controller (most reliable)
+        try:
+            from com.exteragram.messenger.plugins import PluginsController
+            pc = PluginsController.getInstance()
+            pd = pc.getPluginsDir()
+            if pd is not None:
+                cand_dirs.append(pd.getAbsolutePath())
+        except Exception as e:
+            self.logger.error("pluginsDir: %s" % e)
+        try:
+            from file_utils import get_plugins_dir
+            cand_dirs.append(get_plugins_dir())
+        except Exception:
+            pass
         try:
             from org.telegram.messenger import ApplicationLoader
             ctx = ApplicationLoader.applicationContext
