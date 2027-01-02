@@ -8,6 +8,7 @@ __description__ = "Cek versi semua plugin Rafz sekaligus, rekomendasikan update 
 __author__ = "@rafzbotz"
 __version__ = "1.0.2"
 __category__ = ["tools"]
+__icon__ = "exteraPlugins/1"
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
 

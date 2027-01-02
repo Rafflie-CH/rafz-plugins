@@ -6,8 +6,9 @@ __id__ = "rafz_chat_exporter"
 __name__ = "Rafz Chat Exporter"
 __description__ = "Export chat ke JSON (dengan/without media), kirim file ke Saved Messages, upload ke buzzheavier, kirim link. Progress UI + cancel."
 __author__ = "@rafzbotz"
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 __category__ = ["tools"]
+__icon__ = "exteraPlugins/1"
 __app_version__ = ">=12.5.1"
 __sdk_version__ = ">=1.4.7.2"
 
@@ -40,14 +41,7 @@ class RafzChatExporter(BasePlugin):
                 icon="msg_download",
                 subtext="Export chat ke JSON + buzzheavier",
             ))
-            for mt in (MenuItemType.DRAWER_MENU, MenuItemType.CHAT_ACTION_MENU, MenuItemType.MAIN_MENU):
-                self.add_menu_item(MenuItemData(
-                    menu_type=mt,
-                    text="Rafz Export Progress",
-                    on_click=self._handle_progress_menu_click,
-                    icon="msg_download",
-                    subtext="Buka progress export",
-                ))
+            # Reopen progress is available from settings and commands; no extra menu button.
         except Exception as e:
             self.logger.error("menu item: %s" % e)
         for prefix in ("TL_messages_",):
@@ -183,6 +177,9 @@ class RafzChatExporter(BasePlugin):
                 "cancel_btn": None,
                 "hide_btn": None,
                 "created": False,
+                "window_manager": None,
+                "decor": None,
+                "error": None,
             }
         return self._progress_ui
 
@@ -220,6 +217,10 @@ class RafzChatExporter(BasePlugin):
             time.sleep(0.02)
         if holder.get("exc") is not None:
             self.logger.error("progress ui exc: %s" % holder["exc"])
+            try:
+                self._toast("Progress UI error: %s" % str(holder["exc"])[:180])
+            except Exception:
+                pass
         return holder.get("view")
 
     def _ensure_progress_ui_impl(self, activity=None):
@@ -229,21 +230,29 @@ class RafzChatExporter(BasePlugin):
         if activity is None:
             return None
         try:
-            decor = activity.getWindow().getDecorView()
+            wm = activity.getWindowManager()
         except Exception as e:
-            self.logger.error("progress decor: %s" % e)
+            self.logger.error("progress windowmanager: %s" % e)
             return None
-        # reuse if already attached to this decor
+        try:
+            decor = activity.getWindow().getDecorView()
+        except Exception:
+            decor = None
+        # reuse if already attached to this window/decor
         if ui.get("view") is not None:
             try:
-                parent = ui["view"].getParent()
-                if parent is decor:
+                stored = ui.get("window_manager")
+                if stored is wm or (stored == "decor" and ui.get("decor") is decor and decor is not None):
                     return ui["view"]
-                if parent is not None:
-                    parent.removeView(ui["view"])
+                if stored not in (None, "decor"):
+                    stored.removeView(ui["view"])
+                elif stored == "decor" and ui.get("decor") is not None:
+                    ui["decor"].removeView(ui["view"])
             except Exception:
                 pass
             ui["view"] = None
+            ui["window_manager"] = None
+            ui["decor"] = None
         try:
             from android.view import Gravity, View
             from android.widget import FrameLayout, LinearLayout, TextView, ProgressBar, Button
@@ -327,8 +336,37 @@ class RafzChatExporter(BasePlugin):
             params.topMargin = AndroidUtilities.dp(56)
             root.addView(card, params)
 
-            decor.addView(root, FrameLayout.LayoutParams(-1, -1))
-
+            from android.view import WindowManager, Gravity
+            try:
+                from android.view import PixelFormat
+                _fmt = PixelFormat.TRANSLUCENT
+            except Exception:
+                _fmt = -3
+            params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                _fmt,
+            )
+            try:
+                params.token = activity.getWindow().getDecorView().getWindowToken()
+            except Exception as e:
+                self.logger.error("progress token: %s" % e)
+            try:
+                wm.addView(root, params)
+                ui["window_manager"] = wm
+            except Exception as e:
+                self.logger.error("windowmanager addView: %s" % e)
+                # fallback to decor view
+                try:
+                    decor = activity.getWindow().getDecorView()
+                    decor.addView(root, FrameLayout.LayoutParams(-1, -1))
+                    ui["window_manager"] = "decor"
+                    ui["decor"] = decor
+                except Exception as e2:
+                    self.logger.error("decor fallback: %s" % e2)
+                    raise
             ui["view"] = root
             ui["activity"] = activity
             ui["status"] = status
@@ -358,6 +396,10 @@ class RafzChatExporter(BasePlugin):
                 self.logger.error("hide listener: %s" % e)
             return root
         except Exception as e:
+            try:
+                self._progress_state()["error"] = str(e)
+            except Exception:
+                pass
             self.logger.error("ensure progress ui: %s" % e)
             return None
 
